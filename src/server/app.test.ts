@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openAccounts, type Accounts } from "./accounts";
 import { createApp } from "./app";
+import { MAX_IMAGE_BYTES } from "./images";
 
 const NOTE_TEXT = "# 日记\n\n- [事件 2026-01-01 10:00] 第一条\n";
 
@@ -231,6 +232,68 @@ describe("notes api", () => {
     expect(responses.map((res) => res.status)).toEqual([401, 401, 401, 401, 401, 401]);
     expect(await fs.readdir(dir)).toEqual(["日记.md"]);
     expect(await fs.readFile(path.join(dir, "日记.md"), "utf8")).toBe(NOTE_TEXT);
+  });
+
+  // 最小的 PNG 文件头：上传接口只按文件头判断类型，后面几个字节只是内容。
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02]);
+
+  it("uploads an image, dedupes it by content and serves it back", async () => {
+    const upload = () =>
+      request("/api/images", { method: "POST", headers: { "Content-Type": "image/png" }, body: PNG });
+    const first = await upload();
+    expect(first.status).toBe(201);
+    const { name, url } = await first.json();
+    // 文件名是内容的 sha256，扩展名由文件头决定。
+    expect(name).toMatch(/^[a-f0-9]{64}\.png$/);
+    expect(url).toBe(`/api/images/${name}`);
+
+    // 同一张图再传一次得到同一个文件，只占一份空间。
+    expect((await (await upload()).json()).name).toBe(name);
+    expect(await fs.readdir(path.join(dir, "images"))).toEqual([name]);
+
+    const image = await request(url);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("Content-Type")).toBe("image/png");
+    expect(image.headers.get("Cache-Control")).toContain("immutable");
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(PNG);
+  });
+
+  it("rejects bytes that are not a supported image, and images over the size limit", async () => {
+    const notImage = await request("/api/images", {
+      method: "POST",
+      headers: { "Content-Type": "image/png" },
+      body: new TextEncoder().encode("<html>not an image</html>"),
+    });
+    expect(notImage.status).toBe(415);
+
+    const huge = new Uint8Array(MAX_IMAGE_BYTES + 1);
+    huge.set(PNG);
+    expect((await request("/api/images", { method: "POST", body: huge })).status).toBe(413);
+    // 被拒绝的请求什么都不留下。
+    await expect(fs.readdir(path.join(dir, "images"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("keeps images apart: bob cannot read alice's images by URL", async () => {
+    const { url } = await (
+      await request("/api/images", { method: "POST", headers: { "Content-Type": "image/png" }, body: PNG })
+    ).json();
+    const bob = await accounts.createUser("bob", "bob-password", "user");
+    const asBob = withCookie(await loginCookie(app, "bob", "bob-password"));
+    expect((await asBob(url)).status).toBe(404);
+    expect((await asBob("/api/images/not-a-content-hash.png")).status).toBe(400);
+    expect((await asBob(`/api/images/${encodeURIComponent("../x.png")}`)).status).toBe(400);
+    // bob 上传同一张图，文件名相同，但存在他自己的目录里。
+    expect((await (await asBob("/api/images", { method: "POST", body: PNG })).json()).name).toBe(
+      url.slice("/api/images/".length),
+    );
+    expect(await fs.readdir(path.join(root, "users", String(bob.id), "images"))).toEqual([
+      url.slice("/api/images/".length),
+    ]);
+  });
+
+  it("requires login to upload images", async () => {
+    const response = await app.request("/api/images", { method: "POST", body: PNG });
+    expect(response.status).toBe(401);
   });
 
   it("keeps each user's notes apart: bob cannot read, write, delete or search alice's notes by any name", async () => {

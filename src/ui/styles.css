@@ -221,6 +221,44 @@ button { font: inherit; color: inherit; }
   font-size: 12.5px;
 }
 .node-text a { color: var(--event); }
+/* 结点里的图片：按结点宽度缩放并单独占一行；太高的截图截断显示尺寸，放大画布可以看清细节。 */
+.node-image {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  margin: 4px 0;
+  border-radius: 4px;
+  object-fit: contain;
+  object-position: left top;
+}
+.node-text > .node-image:first-child { margin-top: 0; }
+.node-text > .node-image:last-child { margin-bottom: 0; }
+
+/* 编辑时的块布局：文字块是输入框，图片块直接显示图片。 */
+.node-editor-blocks { display: flex; flex-direction: column; gap: 2px; }
+.node-image-block { position: relative; margin: 0; }
+.node-image-block .node-image { margin: 0; }
+/* 删除按钮平时隐藏，鼠标移到图片上或用键盘聚焦时出现。 */
+.node-image-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.node-image-block:hover .node-image-remove,
+.node-image-remove:focus-visible { opacity: 1; }
 
 .node-editor {
   display: block;

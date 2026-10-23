@@ -1,7 +1,8 @@
 // 画布：标题在顶部，下方自上而下渲染整棵树。连线用 SVG，结点用 HTML。
 //
 // 选择状态：方向键移动选中状态，Enter / Shift+Enter 新建子结点 / 兄弟结点，F2 或双击编辑。
-// 编辑状态：Enter 或 Esc 确认，Shift+Enter 换行。
+// 编辑状态：Enter 或 Esc 确认，Shift+Enter 换行；粘贴剪贴板里的图片（比如 Snipaste 截图）会先上传，
+// 再把 Markdown 图片语法插到光标处。图片在编辑时也直接显示成图片，文字分成可编辑的块围绕在图片前后。
 // 空格折叠或展开选中结点的子树，折叠状态只保存在内存里。
 // i 在事件和想法之间切换，t 弹出时间编辑框；兄弟结点按时间排列，每天第一个结点显示日期，
 // 早于父结点的结点标红。
@@ -17,6 +18,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent as ReactClipboardEvent,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -26,10 +28,18 @@ import { zoom, zoomIdentity, type ZoomBehavior } from "d3-zoom";
 import { dayMarkers, timeViolations } from "../core/chronology";
 import { expand, hiddenCount, reveal, toggleCollapsed } from "../core/collapse";
 import { applyCommand, commandError, type Command, type EditorState } from "../core/commands";
+import {
+  insertImageBlocks,
+  serializeEditorBlocks,
+  splitEditorBlocks,
+  type EditorBlock,
+  type ImageSpec,
+} from "../core/editorBlocks";
 import { layoutTree, type LayoutOptions, type NodeBox } from "../core/layout";
 import { navigate, selectNode, type Direction } from "../core/navigation";
 import { locateHit, type NodeLocator } from "../core/search";
 import { findNode, formatNodeTime, nodeClock, nodeDate, type Note, type TreeNode } from "../core/note";
+import { uploadImage } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InlineMarkdown } from "./InlineMarkdown";
 
@@ -66,6 +76,8 @@ interface TreeCanvasProps {
 export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProps) {
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
   const nodeEls = useRef(new Map<string, HTMLDivElement>());
+  /** 图片加载完成后加一，触发重新测量结点高度（图片的高度只有加载完才知道）。 */
+  const [measuredImages, setMeasuredImages] = useState(0);
 
   const [state, setState] = useState(initialState);
   const { note } = state;
@@ -253,7 +265,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
       measured.size !== heights.size ||
       [...measured].some(([id, h]) => heights.get(id) !== h);
     if (changed) setHeights(measured);
-  }, [layout, heights]);
+  }, [layout, heights, measuredImages]);
 
   return (
     <div className="canvas">
@@ -322,10 +334,12 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
                     text={box.node.text}
                     onChange={(text) => dispatch({ type: "setText", text })}
                     onCommit={() => dispatch({ type: "commitEdit" })}
+                    onNotice={(text) => setHint({ text })}
+                    onImageLoad={() => setMeasuredImages((n) => n + 1)}
                   />
                 ) : (
                   <div className="node-text">
-                    <InlineMarkdown text={box.node.text} />
+                    <InlineMarkdown text={box.node.text} onImageLoad={() => setMeasuredImages((n) => n + 1)} />
                   </div>
                 )}
               </div>
@@ -458,20 +472,109 @@ function NodeTextEditor({
   text,
   onChange,
   onCommit,
+  onNotice,
+  onImageLoad,
 }: {
   text: string;
   onChange: (text: string) => void;
   onCommit: () => void;
+  /** 给用户的提示（图片上传失败等）。 */
+  onNotice?: (text: string) => void;
+  /** 图片加载完成后通知画布重新测量结点高度。 */
+  onImageLoad?: () => void;
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const counter = useRef(0);
+  const nextId = useCallback(() => "b" + ++counter.current, []);
+  // 编辑时按块显示：文本块是可编辑的 textarea，图片块直接显示图片。
+  const [blocks, setBlocks] = useState<EditorBlock[]>(() => {
+    const parsed = splitEditorBlocks(text, nextId);
+    // 最后是图片时补一个空文本块，方便在图片后面继续输入。
+    if (parsed.at(-1)?.kind === "image") parsed.push({ id: nextId(), kind: "text", text: "" });
+    return parsed;
+  });
+  // 粘贴上传是异步的，回调里要用最新的块，不能依赖渲染时的闭包。
+  const blocksRef = useRef(blocks);
+  const textareas = useRef(new Map<string, HTMLTextAreaElement>());
+  /** 图片插入后要把光标放到的位置。 */
+  const pendingFocus = useRef<{ id: string; position: number } | null>(null);
 
-  // 进入编辑时聚焦并把光标放到末尾。不让浏览器滚动，滚动由选中结点的居中逻辑负责。
+  const update = useCallback(
+    (next: EditorBlock[], focus?: { id: string; position: number }) => {
+      blocksRef.current = next;
+      setBlocks(next);
+      onChange(serializeEditorBlocks(next));
+      if (focus) pendingFocus.current = focus;
+    },
+    [onChange],
+  );
+
+  // 进入编辑时聚焦最后一个文本块并把光标放到末尾。不让浏览器滚动，滚动由选中结点的居中逻辑负责。
   useEffect(() => {
-    const el = ref.current;
+    const last = [...blocksRef.current].reverse().find((block) => block.kind === "text");
+    const el = last && textareas.current.get(last.id);
     if (!el) return;
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
+
+  // 插入图片后，等新的块渲染出来再把光标放到图片后面。
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending) return;
+    const el = textareas.current.get(pending.id);
+    if (!el) return;
+    pendingFocus.current = null;
+    el.focus({ preventScroll: true });
+    const position = Math.min(pending.position, el.value.length);
+    el.setSelectionRange(position, position);
+  }, [blocks]);
+
+  function changeText(id: string, value: string) {
+    update(
+      blocksRef.current.map((block): EditorBlock =>
+        block.id === id && block.kind === "text" ? { ...block, text: value } : block,
+      ),
+    );
+  }
+
+  /** 只删图片本身，文字块保持不变；至少留一个文本块可以继续输入。 */
+  function removeImage(id: string) {
+    const next = blocksRef.current.filter((block) => block.id !== id);
+    if (!next.some((block) => block.kind === "text")) next.push({ id: nextId(), kind: "text", text: "" });
+    update(next);
+  }
+
+  /**
+   * 粘贴剪贴板里的图片（Snipaste 截图后按 Ctrl+V）：上传后在光标处插入图片块。
+   * 剪贴板里没有图片时什么都不做，交给浏览器正常粘贴文字。
+   */
+  async function onPaste(e: ReactClipboardEvent<HTMLTextAreaElement>, blockId: string) {
+    const files = [...e.clipboardData.items]
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    if (files.length === 0) return;
+
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+
+    let images: ImageSpec[];
+    try {
+      onNotice?.("正在上传图片…");
+      images = await Promise.all(
+        files.map(async (file) => ({ alt: "图片", src: (await uploadImage(file)).url })),
+      );
+    } catch (error) {
+      onNotice?.("图片上传失败：" + (error instanceof Error ? error.message : String(error)));
+      return;
+    }
+
+    const result = insertImageBlocks(blocksRef.current, blockId, start, end, images, nextId);
+    if (!result) return;
+    update(result.blocks, { id: result.focusId, position: 0 });
+  }
 
   function onKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
     // 输入法正在组字时，Enter 和 Esc 属于输入法。
@@ -483,18 +586,54 @@ function NodeTextEditor({
   }
 
   return (
-    <textarea
-      ref={ref}
-      className="node-text node-editor"
-      value={text}
-      rows={1}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={onKeyDown}
-      // 点到别处时确认；切换窗口导致的失焦不算，回来后可以继续编辑。
-      onBlur={() => {
+    <div
+      className="node-editor-blocks"
+      // 在编辑区内部换焦点（比如点到另一个文本块）不算结束编辑；点到外面才算。
+      onBlur={(e) => {
+        const next = e.relatedTarget as Node | null;
+        if (next && e.currentTarget.contains(next)) return;
         if (document.hasFocus()) onCommit();
       }}
-    />
+    >
+      {blocks.map((block) =>
+        block.kind === "image" ? (
+          <figure key={block.id} className="node-image-block">
+            <img
+              className="node-image"
+              src={block.src}
+              alt={block.alt}
+              onLoad={onImageLoad}
+              onError={onImageLoad}
+            />
+            <button
+              type="button"
+              className="node-image-remove"
+              title="删除这张图片"
+              aria-label="删除图片"
+              // 不抢走文本框的焦点，否则会被当成点到别处、结束编辑。
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => removeImage(block.id)}
+            >
+              ×
+            </button>
+          </figure>
+        ) : (
+          <textarea
+            key={block.id}
+            ref={(el) => {
+              if (el) textareas.current.set(block.id, el);
+              else textareas.current.delete(block.id);
+            }}
+            className="node-text node-editor"
+            value={block.text}
+            rows={1}
+            onChange={(e) => changeText(block.id, e.target.value)}
+            onKeyDown={onKeyDown}
+            onPaste={(e) => onPaste(e, block.id)}
+          />
+        ),
+      )}
+    </div>
   );
 }
 

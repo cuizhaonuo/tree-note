@@ -64,6 +64,13 @@ describe("parseNote", () => {
     expect(root.text).toBe("**粗体** [链接](https://example.com) `a_b*c*`");
   });
 
+  it("keeps image Markdown on its own line and round-trips it verbatim", () => {
+    const md = "# 截图\n\n- [事件 2026-09-30 14:32] 报错截图\n  ![图片](/api/images/abc.png)\n";
+    const { root } = parseOk(md);
+    expect(root.text).toBe("报错截图\n![图片](/api/images/abc.png)");
+    expect(roundTrip(md)).toBe(md);
+  });
+
   it("accepts a node with empty text", () => {
     const { root } = parseOk("# t\n\n- [想法 2026-09-30 14:32]\n");
     expect(root).toMatchObject({ kind: "idea", text: "" });

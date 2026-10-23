@@ -1,7 +1,7 @@
 // 客户端接口模块：mock fetch，验证请求的 URL、方法、请求体和错误处理。
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ConflictError, HttpError, adminCreateUser, adminListUsers, adminResetPassword, adminSetRole, adminSetStatus, changePassword, createNote, deleteNote, listNotes, login, logout, me, onUnauthorized, readNote, searchNotes, writeNote } from "./api";
+import { ConflictError, HttpError, adminCreateUser, adminListUsers, adminResetPassword, adminSetRole, adminSetStatus, changePassword, createNote, deleteNote, listNotes, login, logout, me, onUnauthorized, readNote, searchNotes, uploadImage, writeNote } from "./api";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -63,6 +63,19 @@ describe("deleteNote", () => {
     const fetchMock = mockFetch(jsonResponse({ ok: true }));
     await deleteNote("a.md");
     expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+  });
+});
+
+describe("uploadImage", () => {
+  it("POST 图片字节和类型，返回图片 URL", async () => {
+    const fetchMock = mockFetch(jsonResponse({ name: "x.png", url: "/api/images/x.png" }, 201));
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    await expect(uploadImage(blob)).resolves.toEqual({ name: "x.png", url: "/api/images/x.png" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/images");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(blob);
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("image/png");
   });
 });
 

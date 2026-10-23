@@ -103,6 +103,21 @@ export async function searchNotes(query: string): Promise<SearchHit[]> {
   return (await request<{ hits: SearchHit[] }>(`/api/search?q=${encodeURIComponent(query)}`)).hits;
 }
 
+/** 上传后的图片：服务器按内容哈希命名，同一个文件重复上传得到同一个 URL。 */
+export interface UploadedImage {
+  name: string;
+  url: string;
+}
+
+/** 上传一张图片（粘贴截图时调用）；返回的 URL 可以直接写进 Markdown 图片语法。 */
+export function uploadImage(image: Blob): Promise<UploadedImage> {
+  return request(`/api/images`, {
+    method: "POST",
+    headers: { "Content-Type": image.type || "application/octet-stream" },
+    body: image,
+  });
+}
+
 // ---------- 登录/账号 ----------
 
 /** 当前登录用户；未登录时抛出 401 HttpError（并触发全局 401 处理器）。 */

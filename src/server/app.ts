@@ -10,6 +10,7 @@ import { MIN_PASSWORD_LENGTH, SESSION_TTL_MS, type Accounts, type Role, type Use
 import { isValidNoteFileName } from "../core/fileName";
 import { parseNote } from "../core/format";
 import { searchNotes, type SearchableNote } from "../core/search";
+import { MAX_IMAGE_BYTES, isValidImageName, readImage, saveImage } from "./images";
 import { createNote, deleteNote, dirStats, listNotes, readNote, versionOf, writeNote } from "./store";
 
 /** 取出路径里的文件名并校验；不合法时返回 undefined，由路由返回 400。 */
@@ -172,6 +173,39 @@ export function createApp(dataDir: string, accounts: Accounts): Hono<Env> {
     const dir = await userDir(c);
     if (!(await deleteNote(dir, name))) return c.json({ error: "note not found" }, 404);
     return c.json({ ok: true });
+  });
+
+  /**
+   * 上传一张图片。请求体就是图片本身的字节，类型按文件头判断，不信 Content-Type。
+   * 返回的 URL 可以直接写进结点文本的 Markdown 图片语法：`![图片](/api/images/<哈希>.png)`。
+   */
+  app.post("/api/images", async (c) => {
+    const declared = Number(c.req.header("Content-Length") ?? "");
+    if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+      return c.json({ error: `图片不能超过 ${MAX_IMAGE_BYTES / 1024 / 1024} MB` }, 413);
+    }
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const result = await saveImage(await userDir(c), bytes);
+    if (!result.ok) {
+      if (result.reason === "too-large") {
+        return c.json({ error: `图片不能超过 ${MAX_IMAGE_BYTES / 1024 / 1024} MB` }, 413);
+      }
+      return c.json({ error: "只支持 PNG、JPEG、GIF、WebP 图片" }, 415);
+    }
+    return c.json({ name: result.name, url: `/api/images/${result.name}` }, 201);
+  });
+
+  // 读取当前用户上传的图片。文件名是内容哈希，内容不会变，可以长期缓存。
+  app.get("/api/images/:name", async (c) => {
+    const name = c.req.param("name");
+    if (!isValidImageName(name)) return c.json({ error: "invalid image name" }, 400);
+    const image = await readImage(await userDir(c), name);
+    if (!image) return c.json({ error: "image not found" }, 404);
+    return c.body(image.bytes, 200, {
+      "Content-Type": image.mime,
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+    });
   });
 
   // 管理接口：已登录但不是管理员的请求一律 403（未登录的在上面被 401 拦住）。
