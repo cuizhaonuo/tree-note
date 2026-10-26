@@ -54,6 +54,25 @@ describe("layoutTree with collapsed nodes", () => {
   });
 });
 
+describe("layoutTree with custom widths", () => {
+  it("uses a node's own width and leaves horizontalGap between sibling edges", () => {
+    const root = parseTree(`# 宽度
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:00] A
+  - [事件 2026-09-30 11:00] B
+`);
+    const widths = new Map([[idOf(root, "A"), 200]]);
+    const { boxes } = layoutTree(root, new Map(), OPTIONS, new Set(), widths);
+    const row = boxes.filter((b) => b.depth === 1).sort((a, b) => a.x - b.x);
+    expect(row.map((b) => [b.node.text, b.width])).toEqual([
+      ["A", 200],
+      ["B", 100],
+    ]);
+    expect(row[1].x - (row[0].x + row[0].width)).toBe(OPTIONS.horizontalGap);
+  });
+});
+
 describe("layoutTree sibling order", () => {
   /** 每一层的结点文本，从左到右。 */
   function rows(root: TreeNode): string[][] {

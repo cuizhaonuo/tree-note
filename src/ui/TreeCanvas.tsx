@@ -9,6 +9,8 @@
 // Delete 确认后删除子树；x 标记剪切，v 粘贴为选中结点的子结点；Ctrl+Z 撤销。被拒绝的操作给出提示。
 // Ctrl+R 或点击标题修改标题（Enter 确认，Esc 取消）；文件随标题改名由保存负责。
 // 画布用 d3-zoom 缩放（滚轮）和平移（拖动），选中的结点会移动到视野中央。
+// 结点边框可以拖动调整大小：拖左右边只改宽度，拖上下边只改高度，拖四个角同时改宽高。
+// 大小只保存在内存里（和折叠状态一样）。
 // 打开搜索结果时选中那个结点，展开沿途的折叠并居中。
 
 import {
@@ -21,6 +23,7 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { select } from "d3-selection";
 import "d3-transition";
@@ -49,10 +52,19 @@ const LAYOUT: LayoutOptions = {
   verticalGap: 48,
   defaultHeight: 56,
 };
+/** 手动调整大小时的范围。 */
+const MIN_NODE_WIDTH = 140;
+const MAX_NODE_WIDTH = 1200;
+const MIN_NODE_HEIGHT = 40;
+const MAX_NODE_HEIGHT = 2000;
 /** 打开笔记时根结点离视野顶部的距离。 */
 const TOP_MARGIN = 24;
 const SCALE_EXTENT: [number, number] = [0.1, 2];
 const HINT_MS = 2500;
+
+/** 可以拖动的边框：四个边只改一个方向，四个角同时改宽高。角放在后面，盖在边的上面。 */
+type ResizeSide = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+const RESIZE_SIDES: readonly ResizeSide[] = ["n", "s", "e", "w", "nw", "ne", "sw", "se"];
 
 const ARROW_KEYS: Record<string, Direction> = {
   ArrowUp: "up",
@@ -75,6 +87,10 @@ interface TreeCanvasProps {
 
 export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProps) {
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
+  /** 手动调整过宽度的结点；没有的用 LAYOUT.nodeWidth。只保存在内存里。 */
+  const [widths, setWidths] = useState<ReadonlyMap<string, number>>(new Map());
+  /** 手动调整过高度的结点，作为最小高度：内容更高时结点跟着长高，不会被裁掉。只保存在内存里。 */
+  const [minHeights, setMinHeights] = useState<ReadonlyMap<string, number>>(new Map());
   const nodeEls = useRef(new Map<string, HTMLDivElement>());
   /** 图片加载完成后加一，触发重新测量结点高度（图片的高度只有加载完才知道）。 */
   const [measuredImages, setMeasuredImages] = useState(0);
@@ -116,13 +132,25 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     });
   }, [focus]);
 
-  const layout = useMemo(() => layoutTree(note.root, heights, LAYOUT, collapsed), [note, heights, collapsed]);
+  // 手动高度只作为下限：测量出的内容更高时用内容高度。
+  const layoutHeights = useMemo(() => {
+    if (minHeights.size === 0) return heights;
+    const merged = new Map(heights);
+    for (const [id, height] of minHeights) merged.set(id, Math.max(merged.get(id) ?? 0, height));
+    return merged;
+  }, [heights, minHeights]);
+  const layout = useMemo(
+    () => layoutTree(note.root, layoutHeights, LAYOUT, collapsed, widths),
+    [note, layoutHeights, collapsed, widths],
+  );
   const dayMarkerIds = useMemo(() => dayMarkers(note.root), [note]);
   const tooEarlyIds = useMemo(() => timeViolations(note.root), [note]);
 
   const viewportEl = useRef<HTMLDivElement>(null);
   const treeEl = useRef<HTMLDivElement>(null);
   const zoomBehavior = useRef<ZoomBehavior<HTMLDivElement, unknown>>(null);
+  /** 当前缩放比例；拖动调整大小时把屏幕上的距离换算回树里的距离。 */
+  const zoomScale = useRef(1);
 
   // 变换直接写到 DOM 上，缩放和拖动时不触发 React 重新渲染。
   useEffect(() => {
@@ -131,9 +159,15 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
       .scaleExtent(SCALE_EXTENT)
       // 按下到松开时手抖几个像素仍算单击（选中结点），不算拖动。
       .clickDistance(4)
-      // 编辑框里的拖动用来选择文字，不平移画布；滚轮照常缩放。
-      .filter((e: Event) => defaultZoomFilter(e) && (e.type === "wheel" || !isTextInput(e.target)))
+      // 编辑框里的拖动用来选择文字，不平移画布；结点边缘的拖动用来调整大小，也不平移画布。
+      // 滚轮照常缩放。
+      .filter(
+        (e: Event) =>
+          defaultZoomFilter(e) &&
+          (e.type === "wheel" || (!isTextInput(e.target) && !isResizeHandle(e.target))),
+      )
       .on("zoom", ({ transform: { x, y, k } }) => {
+        zoomScale.current = k;
         // 不能用 transform.toString()：它是不带单位的 SVG 写法，CSS 会当作无效值忽略。
         treeEl.current!.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
       });
@@ -241,6 +275,72 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
   const centerPending = useRef(false);
   // 单击选中的结点就在鼠标下面，不居中：否则双击的第二下会落在移动中的结点之外。
   const clickedId = useRef<string | null>(null);
+
+  /**
+   * 拖动边框调整大小：左右边只改宽度，上下边只改高度，四个角同时改宽高。
+   * 鼠标移动的距离按当前缩放比例换算成树里的距离。
+   * 拖动时选中这个结点，但记下 clickedId 让画布不要把它移到视野中央（会在鼠标下面跑掉）。
+   */
+  function startResize(e: ReactPointerEvent<HTMLDivElement>, nodeId: string, side: ResizeSide) {
+    e.preventDefault();
+    e.stopPropagation();
+    const box = layout.boxes.find((b) => b.node.id === nodeId);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startWidth = box?.width ?? widths.get(nodeId) ?? LAYOUT.nodeWidth;
+    const startHeight = box?.height ?? minHeights.get(nodeId) ?? LAYOUT.defaultHeight;
+    const scale = zoomScale.current || 1;
+    const horizontal = side.includes("e") || side.includes("w");
+    const vertical = side.includes("n") || side.includes("s");
+    const cursorClass =
+      horizontal && vertical
+        ? side === "nw" || side === "se"
+          ? "resizing-node-nwse"
+          : "resizing-node-nesw"
+        : horizontal
+          ? "resizing-node-col"
+          : "resizing-node-row";
+    clickedId.current = nodeId;
+    dispatch({ type: "select", nodeId });
+
+    function onMove(event: PointerEvent) {
+      const dx = (event.clientX - startX) / scale;
+      const dy = (event.clientY - startY) / scale;
+      if (horizontal) {
+        const delta = side.includes("e") ? dx : -dx;
+        const next = clamp(startWidth + delta, MIN_NODE_WIDTH, MAX_NODE_WIDTH);
+        setWidths((current) => {
+          if (current.get(nodeId) === next) return current;
+          const map = new Map(current);
+          map.set(nodeId, next);
+          return map;
+        });
+      }
+      if (vertical) {
+        const delta = side.includes("s") ? dy : -dy;
+        const next = clamp(startHeight + delta, MIN_NODE_HEIGHT, MAX_NODE_HEIGHT);
+        setMinHeights((current) => {
+          if (current.get(nodeId) === next) return current;
+          const map = new Map(current);
+          map.set(nodeId, next);
+          return map;
+        });
+      }
+    }
+    function onEnd() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      window.removeEventListener("blur", onEnd);
+      document.body.classList.remove("resizing-node", cursorClass);
+    }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    window.addEventListener("blur", onEnd);
+    document.body.classList.add("resizing-node", cursorClass);
+  }
+
   useEffect(() => {
     const last = lastCenteredFor.current;
     if (last.selectedId !== state.selectedId || last.collapsed !== collapsed || last.selectedTime !== selectedTime) {
@@ -265,7 +365,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
       measured.size !== heights.size ||
       [...measured].some(([id, h]) => heights.get(id) !== h);
     if (changed) setHeights(measured);
-  }, [layout, heights, measuredImages]);
+  }, [layout, heights, measuredImages, minHeights]);
 
   return (
     <div className="canvas">
@@ -303,7 +403,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
                 className={`node node-${box.node.kind}${box.node.id === state.selectedId ? " selected" : ""}${isCollapsed ? " collapsed" : ""}${box.node.id === state.cutId ? " cut" : ""}${isTooEarly ? " too-early" : ""}`}
                 aria-current={box.node.id === state.selectedId || undefined}
                 aria-expanded={box.node.children.length > 0 ? !isCollapsed : undefined}
-                style={{ left: box.x, top: box.y, width: box.width }}
+                style={{ left: box.x, top: box.y, width: box.width, minHeight: minHeights.get(box.node.id) }}
                 onClick={() => {
                   clickedId.current = box.node.id;
                   dispatch({ type: "select", nodeId: box.node.id });
@@ -341,6 +441,21 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
                   <div className="node-text">
                     <InlineMarkdown text={box.node.text} onImageLoad={() => setMeasuredImages((n) => n + 1)} />
                   </div>
+                )}
+                {/* 编辑时隐藏，免得和选择文字、拖动编辑框冲突。四个边只改一个方向，四个角同时改宽高。 */}
+                {box.node.id !== state.editingId && (
+                  <>
+                    {RESIZE_SIDES.map((side) => (
+                      <div
+                        key={side}
+                        className={`node-resize node-resize-${side}`}
+                        title={side.length === 2 ? "拖动同时调整宽高" : "拖动调整大小"}
+                        onPointerDown={(e) => startResize(e, box.node.id, side)}
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                      />
+                    ))}
+                  </>
                 )}
               </div>
             );
@@ -657,4 +772,13 @@ function isTextInput(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA")
   );
+}
+
+/** 结点边框的拖动把手：拖它调整大小，不要同时平移画布。 */
+function isResizeHandle(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(".node-resize") !== null;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }

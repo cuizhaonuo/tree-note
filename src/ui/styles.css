@@ -173,6 +173,68 @@ button { font: inherit; color: inherit; }
 .node.selected {
   box-shadow: 0 0 0 3px var(--selected);
 }
+/* 拖动边框调整大小：平时不挡鼠标，鼠标移到结点上或选中时启用。
+   四个边只改一个方向，四个角同时改宽高；悬停到哪条边/角就在那里亮一条短线。 */
+.node-resize {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  touch-action: none;
+}
+.node:hover .node-resize,
+.node.selected .node-resize { pointer-events: auto; }
+
+/* 四条边覆盖整条边框，只有靠近角的一小块被下面的角盖住。 */
+.node-resize-n,
+.node-resize-s { left: 0; right: 0; height: 10px; }
+.node-resize-n { top: -5px; cursor: row-resize; }
+.node-resize-s { bottom: -5px; cursor: row-resize; }
+.node-resize-e,
+.node-resize-w { top: 0; bottom: 0; width: 10px; }
+.node-resize-e { right: -5px; cursor: col-resize; }
+.node-resize-w { left: -5px; cursor: col-resize; }
+
+/* 四个角盖在边的上面，只在真正的角上一小块生效。 */
+.node-resize-nw,
+.node-resize-ne,
+.node-resize-sw,
+.node-resize-se { width: 12px; height: 12px; z-index: 2; }
+.node-resize-nw { top: -5px; left: -5px; cursor: nwse-resize; }
+.node-resize-se { bottom: -5px; right: -5px; cursor: nwse-resize; }
+.node-resize-ne { top: -5px; right: -5px; cursor: nesw-resize; }
+.node-resize-sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
+
+.node-resize::after {
+  content: "";
+  position: absolute;
+  border-radius: 1px;
+  background: var(--selected);
+  opacity: 0;
+}
+.node-resize:hover::after { opacity: 1; }
+.node-resize-n::after,
+.node-resize-s::after { left: 0; right: 0; height: 2px; }
+.node-resize-n::after { top: 4px; }
+.node-resize-s::after { bottom: 4px; }
+.node-resize-e::after,
+.node-resize-w::after { top: 0; bottom: 0; width: 2px; }
+.node-resize-e::after { right: 4px; }
+.node-resize-w::after { left: 4px; }
+.node-resize-nw::after,
+.node-resize-ne::after,
+.node-resize-sw::after,
+.node-resize-se::after { width: 6px; height: 6px; border-radius: 50%; }
+.node-resize-nw::after { top: 2px; left: 2px; }
+.node-resize-ne::after { top: 2px; right: 2px; }
+.node-resize-sw::after { bottom: 2px; left: 2px; }
+.node-resize-se::after { bottom: 2px; right: 2px; }
+
+/* 拖动时整页的光标保持对应的方向，并且不要选中文字。 */
+body.resizing-node { user-select: none; }
+body.resizing-node-col, body.resizing-node-col * { cursor: col-resize !important; }
+body.resizing-node-row, body.resizing-node-row * { cursor: row-resize !important; }
+body.resizing-node-nwse, body.resizing-node-nwse * { cursor: nwse-resize !important; }
+body.resizing-node-nesw, body.resizing-node-nesw * { cursor: nesw-resize !important; }
 /* 折叠的结点下面叠一层，看起来像一摞卡片。 */
 .node.collapsed {
   box-shadow: 3px 3px 0 -1px var(--panel), 3px 3px 0 1px var(--border);
