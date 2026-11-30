@@ -13,6 +13,26 @@ const TREE = `# 命令
   - [事件 2026-09-30 11:00] B
 `;
 
+const MOVE_TREE = `# 移动
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:00] A
+    - [事件 2026-09-30 10:05] A1
+  - [事件 2026-09-30 10:10] B
+    - [事件 2026-09-30 10:15] B1
+  - [事件 2026-09-30 10:20] C
+  - [事件 2026-09-30 10:30] D
+`;
+
+/** 两个兄弟只差 1 分钟：中间放不下一个“中点”。 */
+const TIGHT_TREE = `# 紧凑
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:00] A
+  - [事件 2026-09-30 10:01] B
+  - [事件 2026-09-30 10:30] C
+`;
+
 function open(md: string): EditorState {
   const result = parseNote(md);
   if (!result.ok) throw new Error(result.error.message);
@@ -28,6 +48,12 @@ function selecting(state: EditorState, text: string): EditorState {
   const node = findNode(state.note.root, (n) => n.text === text);
   if (!node) throw new Error(`no node with text ${text}`);
   return { ...state, selectedId: node.id };
+}
+
+function idOf(state: EditorState, text: string): string {
+  const node = findNode(state.note.root, (n) => n.text === text);
+  if (!node) throw new Error(`no node with text ${text}`);
+  return node.id;
 }
 
 function textOf(state: EditorState, id: string | null): string | null {
@@ -355,6 +381,196 @@ describe("cut (x) and paste (v)", () => {
     const state = run(selecting(open(TREE), "A1"), [{ type: "cut" }]);
     const deleted = run(selecting(state, "A"), [{ type: "deleteSubtree" }]);
     expect(deleted.cutId).toBeNull();
+  });
+});
+
+describe("moveNode (drag)", () => {
+  it("moves the 4th sibling between the 2nd and 3rd and picks a time in the gap", () => {
+    const before = selecting(open(MOVE_TREE), "D");
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: before.note.root.id,
+      index: 2,
+    });
+    expect(serializeNote(state.note)).toBe(`# 移动
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:00] A
+    - [事件 2026-09-30 10:05] A1
+  - [事件 2026-09-30 10:10] B
+    - [事件 2026-09-30 10:15] B1
+  - [事件 2026-09-30 10:15] D
+  - [事件 2026-09-30 10:20] C
+`);
+    expect(state.selectedId).toBe(before.selectedId);
+  });
+
+  it("moves a node to the front by taking the first sibling's time", () => {
+    const before = selecting(open(MOVE_TREE), "D");
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: before.note.root.id,
+      index: 0,
+    });
+    expect(serializeNote(state.note)).toBe(`# 移动
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:00] D
+  - [事件 2026-09-30 10:00] A
+    - [事件 2026-09-30 10:05] A1
+  - [事件 2026-09-30 10:10] B
+    - [事件 2026-09-30 10:15] B1
+  - [事件 2026-09-30 10:20] C
+`);
+  });
+
+  it("moves a node with its subtree to the end and adjusts only the node's time", () => {
+    const before = selecting(open(MOVE_TREE), "A");
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: before.note.root.id,
+      index: 3,
+    });
+    expect(serializeNote(state.note)).toBe(`# 移动
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:10] B
+    - [事件 2026-09-30 10:15] B1
+  - [事件 2026-09-30 10:20] C
+  - [事件 2026-09-30 10:30] D
+  - [事件 2026-09-30 10:30] A
+    - [事件 2026-09-30 10:05] A1
+`);
+  });
+
+  it("moves a subtree under another parent and picks a time before its new sibling", () => {
+    const before = selecting(open(MOVE_TREE), "A");
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: idOf(before, "B"),
+      index: 0,
+    });
+    expect(serializeNote(state.note)).toBe(`# 移动
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:10] B
+    - [事件 2026-09-30 10:00] A
+      - [事件 2026-09-30 10:05] A1
+    - [事件 2026-09-30 10:15] B1
+  - [事件 2026-09-30 10:20] C
+  - [事件 2026-09-30 10:30] D
+`);
+  });
+
+  it("keeps the time when the new parent has no other children", () => {
+    const before = selecting(open(MOVE_TREE), "A1");
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: idOf(before, "C"),
+      index: 0,
+    });
+    expect(serializeNote(state.note)).toContain(`  - [事件 2026-09-30 10:20] C
+    - [事件 2026-09-30 10:05] A1
+`);
+  });
+
+  it("uses the earlier sibling's time when there is no minute gap", () => {
+    const before = selecting(open(TIGHT_TREE), "C");
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: before.note.root.id,
+      index: 1,
+    });
+    expect(serializeNote(state.note)).toBe(`# 紧凑
+
+- [事件 2026-09-30 09:00] 根
+  - [事件 2026-09-30 10:00] A
+  - [事件 2026-09-30 10:00] C
+  - [事件 2026-09-30 10:01] B
+`);
+  });
+
+  it("selects the node and records no undo step when it is already in that spot", () => {
+    const before = selecting(open(MOVE_TREE), "B");
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: before.note.root.id,
+      index: 1,
+    });
+    expect(state.note).toBe(before.note);
+    expect(state.undoStack).toHaveLength(0);
+    expect(state.selectedId).toBe(before.selectedId);
+  });
+
+  it("clears the cut mark when the moved node was cut", () => {
+    const before = run(selecting(open(MOVE_TREE), "D"), [{ type: "cut" }]);
+    const state = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: before.note.root.id,
+      index: 0,
+    });
+    expect(state.cutId).toBeNull();
+  });
+
+  it("refuses to move the root", () => {
+    const before = open(MOVE_TREE);
+    const command: Command = {
+      type: "moveNode",
+      nodeId: before.note.root.id,
+      parentId: before.note.root.id,
+      index: 0,
+    };
+    expect(commandError(before, command)).toBe("根结点不能移动");
+    expect(applyCommand(before, command)).toBe(before);
+  });
+
+  it("refuses to move a node into itself or its own subtree", () => {
+    const before = selecting(open(MOVE_TREE), "A");
+    for (const parentText of ["A", "A1"]) {
+      const command: Command = {
+        type: "moveNode",
+        nodeId: before.selectedId,
+        parentId: idOf(before, parentText),
+        index: 0,
+      };
+      expect(commandError(before, command)).toBe("不能移动到被移动结点自己或它的子树里");
+      expect(applyCommand(before, command)).toBe(before);
+    }
+  });
+
+  it("refuses an invalid index", () => {
+    const before = selecting(open(MOVE_TREE), "A");
+    for (const index of [-1, 99]) {
+      const command: Command = {
+        type: "moveNode",
+        nodeId: before.selectedId,
+        parentId: before.note.root.id,
+        index,
+      };
+      expect(commandError(before, command)).toBe("插入位置无效");
+      expect(applyCommand(before, command)).toBe(before);
+    }
+  });
+
+  it("can be undone", () => {
+    const before = selecting(open(MOVE_TREE), "D");
+    const moved = applyCommand(before, {
+      type: "moveNode",
+      nodeId: before.selectedId,
+      parentId: before.note.root.id,
+      index: 2,
+    });
+    const undone = applyCommand(moved, { type: "undo" });
+    expect(serializeNote(undone.note)).toBe(MOVE_TREE);
+    expect(undone.selectedId).toBe(before.selectedId);
   });
 });
 

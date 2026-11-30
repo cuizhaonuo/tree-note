@@ -5,6 +5,7 @@
 // 撤销：每个改变了笔记的操作之前，记下当时的笔记和选中的结点。一次编辑（包括新建结点后
 // 输入文字）从开始到确认算一步，确认时笔记没有变化就不记。撤销历史只保存在内存里。
 
+import { sortedChildren } from "./chronology";
 import { initialNavState, parentMap, selectNode, type NavState } from "./navigation";
 import { findNode, isValidNodeTime, newEventNode, type Note, type TreeNode } from "./note";
 
@@ -44,6 +45,8 @@ export type Command =
   | { type: "cut" }
   /** 把被剪切的结点连同子树移成选中结点的子结点，并选中它。不能粘贴到它自己或它自己的子树里。 */
   | { type: "paste" }
+  /** 把结点连同子树移动到目标父结点的第 index 个孩子的位置，并选中它。位置由时间决定，所以会改时间。 */
+  | { type: "moveNode"; nodeId: string; parentId: string; index: number }
   /** 选中的结点在事件和想法之间切换。 */
   | { type: "toggleKind" }
   /** 修改选中结点的时间。子结点可以早于父结点（界面会标红提示）。 */
@@ -62,6 +65,7 @@ const SELECTION_COMMANDS: ReadonlySet<Command["type"]> = new Set([
   "deleteSubtree",
   "cut",
   "paste",
+  "moveNode",
   "toggleKind",
   "setTime",
   "rename",
@@ -95,6 +99,17 @@ export function commandError(state: EditorState, command: Command): string | nul
       return cut && findNode(cut, (n) => n.id === state.selectedId)
         ? "不能粘贴到被剪切的结点自己或它的子树里"
         : null;
+    }
+    case "moveNode": {
+      const node = findNode(state.note.root, (n) => n.id === command.nodeId);
+      if (!node) return "找不到要移动的结点";
+      if (node.id === state.note.root.id) return "根结点不能移动";
+      const parent = findNode(state.note.root, (n) => n.id === command.parentId);
+      if (!parent) return "找不到目标父结点";
+      if (findNode(node, (n) => n.id === command.parentId)) return "不能移动到被移动结点自己或它的子树里";
+      if (!Number.isInteger(command.index) || command.index < 0) return "插入位置无效";
+      const siblings = sortedChildren(parent).filter((n) => n.id !== node.id);
+      return command.index > siblings.length ? "插入位置无效" : null;
     }
     case "setTime":
       return isValidNodeTime(command.time) ? null : "时间应为有效的 YYYY-MM-DD HH:MM";
@@ -143,6 +158,8 @@ function execute(state: EditorState, command: Command): EditorState {
       return { ...state, cutId: state.cutId === state.selectedId ? null : state.selectedId };
     case "paste":
       return state.cutId === null ? state : paste(state, state.cutId, state.selectedId);
+    case "moveNode":
+      return moveNode(state, command.nodeId, command.parentId, command.index);
     case "toggleKind":
       return updateSelected(state, (node) => ({ ...node, kind: node.kind === "event" ? "idea" : "event" }));
     case "setTime":
@@ -239,6 +256,77 @@ function paste(state: EditorState, cutId: string, targetId: string): EditorState
     children: [...t.children, node],
   }));
   return { ...state, ...selectNode(root, state, cutId), note: { ...state.note, root }, cutId: null };
+}
+
+/**
+ * 把结点连同子树放到目标父结点的第 index 个孩子的位置。
+ * 兄弟顺序由时间决定，所以这里会改被移动结点的时间（子孙的时间不变）。
+ */
+function moveNode(state: EditorState, nodeId: string, parentId: string, index: number): EditorState {
+  const node = findNode(state.note.root, (n) => n.id === nodeId);
+  const oldParent = parentMap(state.note.root).get(nodeId);
+  if (!node || !oldParent) return state;
+
+  const oldIndex = sortedChildren(oldParent).findIndex((n) => n.id === nodeId);
+  if (oldParent.id === parentId && oldIndex === index) {
+    return {
+      ...state,
+      ...selectNode(state.note.root, state, nodeId),
+      cutId: state.cutId === nodeId ? null : state.cutId,
+    };
+  }
+
+  const root = removeNode(state.note.root, oldParent.id, nodeId);
+  const newParent = findNode(root, (n) => n.id === parentId);
+  if (!newParent) return state;
+
+  const siblings = sortedChildren(newParent);
+  const at = Math.max(0, Math.min(index, siblings.length));
+  const time = insertionTime(node.time, siblings[at - 1], siblings[at]);
+  const nextRoot = updateNode(root, parentId, (parent) => {
+    const children = sortedChildren(parent);
+    children.splice(at, 0, { ...node, time });
+    return { ...parent, children };
+  });
+  return {
+    ...state,
+    ...selectNode(nextRoot, state, nodeId),
+    note: { ...state.note, root: nextRoot },
+    cutId: state.cutId === nodeId ? null : state.cutId,
+  };
+}
+
+/**
+ * 放到 prev 和 next 之间时结点的新时间。
+ * 如果原来的时间已经落在这个位置允许的范围里，就不改它，避免只因为拖动就制造时间违规。
+ * 需要改时：两边都有结点取中点（没有空档就用 prev 的时间）；只插到最前/最后时
+ * 用相邻兄弟的时间，靠 children 数组里的先后（stable sort）决定顺序。
+ */
+function insertionTime(current: string, prev: TreeNode | undefined, next: TreeNode | undefined): string {
+  if (prev && next) {
+    if (current >= prev.time && current <= next.time) return current;
+    const low = timeToMinutes(prev.time);
+    const high = timeToMinutes(next.time);
+    return high - low >= 2 ? minutesToTime(low + Math.floor((high - low) / 2)) : prev.time;
+  }
+  if (prev) return current >= prev.time ? current : prev.time;
+  if (next) return current <= next.time ? current : next.time;
+  return current;
+}
+
+/** 把 YYYY-MM-DD HH:MM 换成从 epoch 起的分钟数；只用于移动时的加减和比较。 */
+function timeToMinutes(time: string): number {
+  const [date, clock] = time.split(" ");
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = clock.split(":").map(Number);
+  return Date.UTC(year, month - 1, day, hour, minute) / 60000;
+}
+
+/** 把分钟数换回 YYYY-MM-DD HH:MM；用 UTC 计算，避免夏令时把墙上时间直接跳过。 */
+function minutesToTime(minutes: number): string {
+  const date = new Date(minutes * 60000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
 }
 
 /** 确认时去掉首尾空白；空的叶子结点被删除并选中父结点。根结点和有子结点的结点留下。 */

@@ -173,6 +173,86 @@ button { font: inherit; color: inherit; }
 .node.selected {
   box-shadow: 0 0 0 3px var(--selected);
 }
+
+/* 拖动移动结点：长按右键后原结点变淡，跟随鼠标的副本和插入线由 TreeCanvas 渲染。 */
+.node.holding { box-shadow: 0 0 0 3px color-mix(in srgb, var(--selected) 30%, transparent); }
+.node.holding::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  height: 3px;
+  width: 100%;
+  border-radius: 2px;
+  background: var(--selected);
+  transform-origin: left;
+  /* 时长和 TreeCanvas 的 HOLD_MS（320ms）保持一致。 */
+  animation: hold-fill 0.32s linear forwards;
+}
+@keyframes hold-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.node.drag-source { opacity: 0.24; filter: grayscale(0.5); }
+
+.drag-ghost {
+  position: fixed !important;
+  z-index: 1000;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.86;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.22);
+}
+.drag-ghost .node-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.move-gaps {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.move-gap-line {
+  stroke: var(--selected);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.18;
+}
+.move-gap-line.active { stroke-width: 3; opacity: 1; }
+.move-gap-empty {
+  fill: none;
+  stroke: var(--selected);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  opacity: 0.3;
+}
+.move-gap-empty.active { stroke-width: 2; opacity: 1; }
+
+.drag-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: min(720px, calc(100% - 40px));
+  padding: 6px 14px;
+  border-radius: 6px;
+  background: var(--selected);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
+}
+
+body.dragging-node { user-select: none; }
+body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
+
 /* 拖动边框调整大小：平时不挡鼠标，鼠标移到结点上或选中时启用。
    四个边只改一个方向，四个角同时改宽高；悬停到哪条边/角就在那里亮一条短线。 */
 .node-resize {
