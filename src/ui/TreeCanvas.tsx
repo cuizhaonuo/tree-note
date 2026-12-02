@@ -7,6 +7,7 @@
 // i 在事件和想法之间切换，t 弹出时间编辑框；兄弟结点按时间排列，每天第一个结点显示日期，
 // 早于父结点的结点标红。
 // Delete 确认后删除子树；x 标记剪切，v 粘贴为选中结点的子结点；Ctrl+Z 撤销。被拒绝的操作给出提示。
+// 按住左键拖动结点，拖到两个结点之间的空隙松开，可以把它移到这个位置；位置由时间决定，所以会改时间。
 // Ctrl+R 或点击标题修改标题（Enter 确认，Esc 取消）；文件随标题改名由保存负责。
 // 画布用 d3-zoom 缩放（滚轮）和平移（拖动），选中的结点会移动到视野中央。
 // 结点边框可以拖动调整大小：拖左右边只改宽度，拖上下边只改高度，拖四个角同时改宽高。
@@ -62,10 +63,8 @@ const MAX_NODE_HEIGHT = 2000;
 const TOP_MARGIN = 24;
 const SCALE_EXTENT: [number, number] = [0.1, 2];
 const HINT_MS = 2500;
-/** 按住右键多久算“抓起”结点。 */
-const HOLD_MS = 320;
-/** 长按期间手抖这么多像素以内仍算按住。 */
-const HOLD_MOVE_PX = 8;
+/** 左键移动超过这么多像素才开始拖动，避免和单击选中冲突。 */
+const DRAG_START_PX = 4;
 /** 拖动时离插入线多少屏幕像素以内算命中。 */
 const GAP_HIT_X_PX = 36;
 const GAP_HIT_Y_PX = 24;
@@ -129,15 +128,15 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
   const [editingTitle, setEditingTitle] = useState(false);
   const [hint, setHint] = useState<{ text: string } | null>(null);
 
-  // 拖动移动：长按右键抓起结点，拖到两个结点之间的空隙松开。
-  const [holdingId, setHoldingId] = useState<string | null>(null);
+  // 拖动移动：左键拖动结点，拖到两个结点之间的空隙松开。短按仍然是选中。
   const [drag, setDrag] = useState<DragState | null>(null);
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const dragTargetRef = useRef<DragTarget | null>(null);
   const ghostEl = useRef<HTMLDivElement>(null);
   const gestureCleanup = useRef<(() => void) | null>(null);
-  const press = useRef<{ startX: number; startY: number; timer: number } | null>(null);
+  /** 拖动结束后紧跟的 click 不要再次选中或被链接当成点击。 */
+  const suppressClick = useRef(false);
 
   // 每次提示都是新对象，同一句提示连续出现时也会重新计时。
   useEffect(() => {
@@ -201,7 +200,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
       .filter(
         (e: Event) =>
           defaultZoomFilter(e) &&
-          (e.type === "wheel" || (!isTextInput(e.target) && !isResizeHandle(e.target))),
+          (e.type === "wheel" || (!isTextInput(e.target) && !isResizeHandle(e.target) && !isNode(e.target))),
       )
       .on("zoom", ({ transform }) => {
         zoomTransform.current = transform;
@@ -240,26 +239,24 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     [state, dispatch],
   );
 
-  /** 清掉长按/拖动的计时器、window 监听和所有拖动状态。 */
+  /** 清掉拖动的 window 监听和所有拖动状态。 */
   const clearGesture = useCallback(() => {
     const cleanup = gestureCleanup.current;
     gestureCleanup.current = null;
     cleanup?.();
-    press.current = null;
     dragRef.current = null;
     dragTargetRef.current = null;
-    setHoldingId(null);
     setDrag(null);
     setDragTarget(null);
   }, []);
 
   const cancelDrag = useCallback(() => {
-    const wasGesturing = dragRef.current !== null || press.current !== null;
+    const wasDragging = dragRef.current !== null;
     clearGesture();
-    if (wasGesturing) setHint({ text: "已取消" });
+    if (wasDragging) setHint({ text: "已取消" });
   }, [clearGesture]);
 
-  // 切换笔记等导致画布卸载时，清掉 window 监听和长按计时器。
+  // 切换笔记等导致画布卸载时，清掉 window 监听。
   useEffect(() => () => clearGesture(), [clearGesture]);
 
   /** 把跟随鼠标的副本放到指针位置。 */
@@ -316,57 +313,40 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     attempt({ type: "moveNode", nodeId: current.nodeId, parentId: target.gap.parentId, index: target.gap.index });
   }
 
-  /** 右键长按：先按住不动，抓起来后才开始跟随鼠标。 */
-  function startLongPress(e: ReactPointerEvent<HTMLDivElement>, box: NodeBox) {
-    if (e.button !== 2 || state.editingId !== null) return;
-    if (press.current || dragRef.current) return;
+  /** 左键移动超过 DRAG_START_PX 后抓起结点。短按仍然是单击选中。 */
+  function startMove(e: ReactPointerEvent<HTMLDivElement>, box: NodeBox) {
+    if (e.button !== 0 || state.editingId !== null) return;
+    if (dragRef.current) return;
     if (isTextInput(e.target as EventTarget | null) || isResizeHandle(e.target as EventTarget | null)) return;
-    e.preventDefault();
     const node = box.node;
     const startX = e.clientX;
     const startY = e.clientY;
-    const pointerId = e.pointerId;
-    try {
-      e.currentTarget.setPointerCapture(pointerId);
-    } catch {
-      // 指针捕获不是所有环境都支持；window 上的监听仍然能收到移动。
-    }
-    setHoldingId(node.id);
-
-    const timer = window.setTimeout(() => {
-      press.current = null;
-      setHoldingId(null);
-      if (node.id === note.root.id) {
-        setHint({ text: "根结点不能移动" });
-        return;
-      }
-      const next: DragState = {
-        nodeId: node.id,
-        box,
-        gaps: moveGaps(note.root, layout, node.id, LAYOUT.horizontalGap),
-        startX,
-        startY,
-        scale: zoomScale.current || 1,
-      };
-      dragRef.current = next;
-      dragTargetRef.current = null;
-      setDrag(next);
-      setDragTarget(null);
-    }, HOLD_MS);
-
-    press.current = { startX, startY, timer };
+    const target = e.currentTarget;
+    let armed = false;
+    suppressClick.current = false;
 
     function onMove(ev: PointerEvent) {
-      if (dragRef.current) {
+      if (armed) {
         updateDrag(ev.clientX, ev.clientY);
         return;
       }
-      const p = press.current;
-      if (!p) return;
-      if (Math.hypot(ev.clientX - p.startX, ev.clientY - p.startY) > HOLD_MOVE_PX) clearGesture();
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_START_PX) return;
+      if (node.id === note.root.id) {
+        setHint({ text: "根结点不能移动" });
+        clearGesture();
+        return;
+      }
+      armed = true;
+      try {
+        target.setPointerCapture(ev.pointerId);
+      } catch {
+        // 指针捕获不是所有环境都支持；window 上的监听仍然能收到移动。
+      }
+      beginDrag(node.id, box, ev.clientX, ev.clientY);
+      updateDrag(ev.clientX, ev.clientY);
     }
     function onUp() {
-      if (dragRef.current) finishDrag();
+      if (armed) finishDrag();
       else clearGesture();
     }
     function onCancel() {
@@ -380,7 +360,6 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     window.addEventListener("pointercancel", onCancel);
     window.addEventListener("blur", onBlur);
     gestureCleanup.current = () => {
-      window.clearTimeout(timer);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
@@ -388,9 +367,27 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     };
   }
 
+  /** 开始拖动：变淡原结点、生成跟随鼠标的副本、记下所有落点。 */
+  function beginDrag(nodeId: string, box: NodeBox, startX: number, startY: number) {
+    const next: DragState = {
+      nodeId,
+      box,
+      gaps: moveGaps(note.root, layout, nodeId, LAYOUT.horizontalGap),
+      startX,
+      startY,
+      scale: zoomScale.current || 1,
+    };
+    dragRef.current = next;
+    dragTargetRef.current = null;
+    suppressClick.current = true;
+    setDrag(next);
+    setDragTarget(null);
+    document.getSelection()?.removeAllRanges();
+  }
+
   // Ctrl+R 在编辑结点时也有效：先确认编辑，再改标题。浏览器默认的刷新页面被拦下。
   useEffect(() => {
-    if (confirmingDelete || editingTime || drag || holdingId) return;
+    if (confirmingDelete || editingTime || drag) return;
     function onKeyDown(e: KeyboardEvent) {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "r") return;
       e.preventDefault();
@@ -400,10 +397,10 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmingDelete, editingTime, drag, holdingId, dispatch]);
+  }, [confirmingDelete, editingTime, drag, dispatch]);
 
   useEffect(() => {
-    if (state.editingId !== null || confirmingDelete || editingTime || editingTitle || drag || holdingId) return;
+    if (state.editingId !== null || confirmingDelete || editingTime || editingTitle || drag) return;
     function onKeyDown(e: KeyboardEvent) {
       // 编辑框里确认用的 Enter 会继续冒泡到这里，它已经被处理过了（defaultPrevented），不能再新建结点。
       if (e.defaultPrevented || isTextInput(e.target)) return;
@@ -449,11 +446,11 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state, selected, layout, collapsed, confirmingDelete, editingTime, editingTitle, drag, holdingId, dispatch, attempt]);
+  }, [state, selected, layout, collapsed, confirmingDelete, editingTime, editingTitle, drag, dispatch, attempt]);
 
   // 拖动时按 Esc 取消；其他按键交给拖动逻辑，不要触发新建、删除、撤销。
   useEffect(() => {
-    if (!drag && !holdingId) return;
+    if (!drag) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -461,7 +458,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drag, holdingId, cancelDrag]);
+  }, [drag, cancelDrag]);
 
   // 拖动时整页的光标都变成抓手，顺便避免选中文字。
   useEffect(() => {
@@ -633,17 +630,22 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
                   if (el) nodeEls.current.set(box.node.id, el);
                   else nodeEls.current.delete(box.node.id);
                 }}
-                className={`node node-${box.node.kind}${box.node.id === state.selectedId ? " selected" : ""}${isCollapsed ? " collapsed" : ""}${box.node.id === state.cutId ? " cut" : ""}${isTooEarly ? " too-early" : ""}${holdingId === box.node.id ? " holding" : ""}${drag?.nodeId === box.node.id ? " drag-source" : ""}`}
+                className={`node node-${box.node.kind}${box.node.id === state.selectedId ? " selected" : ""}${isCollapsed ? " collapsed" : ""}${box.node.id === state.cutId ? " cut" : ""}${isTooEarly ? " too-early" : ""}${drag?.nodeId === box.node.id ? " drag-source" : ""}`}
                 aria-current={box.node.id === state.selectedId || undefined}
                 aria-expanded={box.node.children.length > 0 ? !isCollapsed : undefined}
                 style={{ left: box.x, top: box.y, width: box.width, minHeight: minHeights.get(box.node.id) }}
-                onClick={() => {
+                onClick={(e) => {
+                  if (suppressClick.current) {
+                    suppressClick.current = false;
+                    e.preventDefault();
+                    return;
+                  }
                   clickedId.current = box.node.id;
                   dispatch({ type: "select", nodeId: box.node.id });
                 }}
                 onDoubleClick={() => dispatch({ type: "startEdit", nodeId: box.node.id })}
-                onPointerDown={(e) => startLongPress(e, box)}
-                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => startMove(e, box)}
+                onDragStart={(e) => e.preventDefault()}
               >
                 <div className="node-meta">
                   {box.node.kind === "idea" && <span className="node-icon" aria-label="想法">💡</span>}
@@ -1035,6 +1037,11 @@ function isTextInput(target: EventTarget | null): boolean {
 /** 结点边框的拖动把手：拖它调整大小，不要同时平移画布。 */
 function isResizeHandle(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(".node-resize") !== null;
+}
+
+/** 结点上的左键拖动用来移动结点，不要同时平移画布。 */
+function isNode(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(".node") !== null;
 }
 
 function clamp(value: number, min: number, max: number): number {
