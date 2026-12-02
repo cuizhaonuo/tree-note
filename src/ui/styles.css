@@ -175,6 +175,27 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 0 0 3px var(--selected);
 }
 
+/* 左键按住 0.3 秒时结点底部显示一条进度，告诉用户还要按多久。 */
+.node.holding { box-shadow: 0 0 0 3px color-mix(in srgb, var(--selected) 30%, transparent); }
+.node.holding::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -3px;
+  height: 3px;
+  width: 100%;
+  border-radius: 2px;
+  background: var(--selected);
+  transform-origin: left;
+  /* 时长和 TreeCanvas 的 HOLD_MS（320ms）保持一致。 */
+  animation: hold-fill 0.32s linear forwards;
+}
+@keyframes hold-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+
 /* 拖动移动结点：左键拖动后原结点变淡，跟随鼠标的副本和插入线由 TreeCanvas 渲染。 */
 .node.drag-source { opacity: 0.24; filter: grayscale(0.5); }
 
