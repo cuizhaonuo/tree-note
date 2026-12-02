@@ -47,6 +47,17 @@ import { findNode, formatNodeTime, nodeClock, nodeDate, type Note, type TreeNode
 import { uploadImage } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InlineMarkdown } from "./InlineMarkdown";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 const LAYOUT: LayoutOptions = {
   nodeWidth: 220,
@@ -596,7 +607,11 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
           onCancel={() => setEditingTitle(false)}
         />
       ) : (
-        <h1 className="note-title" title="点击或按 Ctrl+R 修改标题" onClick={() => setEditingTitle(true)}>
+        <h1
+          className="cursor-text px-8 pb-3 pt-6 text-3xl font-semibold tracking-tight"
+          title="点击或按 Ctrl+R 修改标题"
+          onClick={() => setEditingTitle(true)}
+        >
           {note.title}
         </h1>
       )}
@@ -792,24 +807,49 @@ function TimeDialog({
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <form
-        className="dialog"
-        onSubmit={submit}
+    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent
+        className="sm:max-w-sm"
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
+          if (e.key !== "Escape") e.stopPropagation();
         }}
       >
-        <label htmlFor="node-time-date">结点时间（Enter 确认，Esc 取消）</label>
-        <div className="time-inputs">
-          <input id="node-time-date" type="date" required autoFocus value={date} onChange={(e) => setDate(e.target.value)} />
-          <input type="time" required aria-label="时刻" value={clock} onChange={(e) => setClock(e.target.value)} />
-        </div>
-      </form>
-    </div>
+        <DialogHeader>
+          <DialogTitle>修改结点时间</DialogTitle>
+          <DialogDescription>Enter 确认，Esc 取消。</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={submit}>
+          <div className="grid gap-2">
+            <Label htmlFor="node-time-date">日期和时间</Label>
+            <div className="flex gap-2">
+              <Input
+                id="node-time-date"
+                type="date"
+                required
+                autoFocus
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="flex-1"
+              />
+              <Input
+                type="time"
+                required
+                aria-label="时刻"
+                value={clock}
+                onChange={(e) => setClock(e.target.value)}
+                className="w-32"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onCancel}>
+              取消
+            </Button>
+            <Button type="submit">保存</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -836,7 +876,7 @@ function TitleEditor({
 
   return (
     <input
-      className="note-title-input"
+      className="mx-8 mt-6 mb-3 block w-[calc(100%_-_4rem)] rounded-md border bg-transparent px-2 py-1 text-3xl font-semibold tracking-tight outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
       aria-label="笔记标题"
       autoFocus
       onFocus={(e) => e.currentTarget.select()}

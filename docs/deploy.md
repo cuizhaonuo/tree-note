@@ -2,7 +2,7 @@
 
 把本地修改发布到 https://treenote.site 的完整流程（本地开发机执行）：
 
-1. **验证**：确认 `npm test` 与 `npm run typecheck` 通过；本地起服务检查功能（`DATA_DIR=.dev-data npx tsx src/server/index.ts`，访问 http://localhost:8899）。
+1. **验证**：运行 `npm run check`（类型检查、测试、构建）。CI 会在 push 后跑同一条命令，等 CI 通过再部署；本地起服务检查功能（`DATA_DIR=.dev-data npx tsx src/server/index.ts`，访问 http://localhost:8899）。
 2. **提交并推送**：
    ```bash
    git push origin main

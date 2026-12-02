@@ -1,0 +1,1775 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>原型：拖动结点改变位置</title>
+<!--
+  PROTOTYPE（用完就扔）
+  问题：长按右键拖动结点时，怎样让“放到第 2 和第 3 个兄弟之间”这种位置变得可操作？
+  三个变体通过 ?variant=A|B|C 切换，底部浮动栏也能切换。
+  A：结点之间的空隙是目标（间隙插入线）
+  B：目标结点分成上/中/下三段（三区热区）
+  C：先选父结点，再在它下面的槽位里选第几个孩子（父结点 + 槽位）
+  共同前提：兄弟顺序由时间决定，所以“放到两个兄弟之间”会改这个结点的时间。
+-->
+<style>
+  :root {
+    --bg: #f7f7f5;
+    --panel: #ffffff;
+    --text: #1f2328;
+    --muted: #6b7280;
+    --border: #d0d7de;
+    --event: #2f6feb;
+    --idea: #c77c02;
+    --idea-bg: #fffaf0;
+    --link: #8c959f;
+    --error: #cf222e;
+    --code-bg: #eff1f3;
+    --selected: #fb8500;
+    --ok: #1a7f37;
+    --shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+    background: var(--bg);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; }
+  button { font: inherit; color: inherit; }
+  b { font-weight: 600; }
+
+  .app { display: flex; height: 100vh; }
+
+  /* ---------- 侧栏：让它看起来像真的笔记应用 ---------- */
+  .sidebar {
+    width: 216px;
+    flex: 0 0 216px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .sidebar > button, .sidebar-note {
+    display: block;
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    text-align: left;
+    font-size: 13px;
+  }
+  .sidebar > button { cursor: pointer; }
+  .sidebar > button:hover, .sidebar-note:hover { background: var(--code-bg); }
+  .sidebar-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+  .sidebar-note {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 7px 8px;
+  }
+  .sidebar-note.active { background: var(--code-bg); border-radius: 6px; }
+  .sidebar-note small { color: var(--muted); font-size: 11px; }
+  .sidebar-foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  /* ---------- 主画布 ---------- */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .canvas-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 18px 28px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .title-wrap { min-width: 0; }
+  .proto-badge {
+    display: inline-block;
+    margin-bottom: 6px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--selected);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .canvas-head h1 { margin: 0; font-size: 21px; line-height: 1.2; }
+  .subtitle { margin-top: 4px; color: var(--muted); font-size: 12px; }
+  .variant-help {
+    flex: 0 1 520px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .variant-help b { color: var(--selected); }
+  .variant-help .muted { color: var(--muted); }
+
+  .canvas {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 24px 110px;
+    background:
+      radial-gradient(circle at 1px 1px, rgb(0 0 0 / 0.055) 1px, transparent 0) 0 0 / 22px 22px,
+      var(--bg);
+  }
+  .canvas::-webkit-scrollbar { width: 10px; height: 10px; }
+  .canvas::-webkit-scrollbar-thumb { background: #c9cfd6; border-radius: 5px; }
+
+  .tree { position: relative; margin: 0 auto; }
+  .links { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+  .links path { fill: none; stroke: var(--link); stroke-width: 1.5; }
+  .nodes { position: absolute; inset: 0; }
+
+  .node {
+    position: absolute;
+    padding: 6px 10px 8px;
+    border: 2px solid var(--event);
+    border-radius: 8px;
+    background: var(--panel);
+    font-size: 14px;
+    line-height: 1.45;
+    user-select: none;
+    touch-action: none;
+    cursor: default;
+    transition: box-shadow 0.12s ease, opacity 0.12s ease;
+  }
+  .node:hover { box-shadow: 0 0 0 2px rgb(47 111 235 / 0.18); }
+  .node-idea {
+    border-style: dashed;
+    border-color: var(--idea);
+    background: var(--idea-bg);
+  }
+  .node.selected { box-shadow: 0 0 0 3px var(--selected); }
+  .node.too-early { border-color: var(--error); }
+  .node.too-early time { color: var(--error); font-weight: 600; }
+  .node.drag-source { opacity: 0.24; filter: grayscale(0.5); }
+  .node.holding { box-shadow: 0 0 0 3px rgb(251 133 0 / 0.3); }
+  .node.holding::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -3px;
+    height: 3px;
+    width: 100%;
+    border-radius: 2px;
+    background: var(--selected);
+    transform-origin: left;
+    animation: hold-fill 0.32s linear forwards;
+  }
+  @keyframes hold-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  .node-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .node-icon { font-size: 12px; }
+  .node-count {
+    margin-left: auto;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--code-bg);
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .node-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- 拖动时画在树上的覆盖层 ---------- */
+  .overlay { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+
+  .gap-line {
+    position: absolute;
+    background: var(--selected);
+    border-radius: 2px;
+    opacity: 0.14;
+  }
+  .gap-line.active {
+    width: 3px;
+    opacity: 1;
+    box-shadow: 0 0 0 2px rgb(251 133 0 / 0.18);
+  }
+  .gap-line.active::before,
+  .gap-line.active::after {
+    content: "";
+    position: absolute;
+    left: -5px;
+    width: 13px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--selected);
+  }
+  .gap-line.active::before { top: 0; }
+  .gap-line.active::after { bottom: 0; }
+  .gap-line.empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--selected);
+    opacity: 0.18;
+    font-size: 0;
+  }
+  .gap-line.empty.active {
+    display: flex;
+    width: 76px !important;
+    height: 28px !important;
+    border: 1px dashed var(--selected);
+    border-radius: 8px;
+    background: rgb(251 133 0 / 0.1);
+    color: var(--selected);
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 1;
+  }
+  .gap-line.empty.active::before,
+  .gap-line.empty.active::after { display: none; }
+
+  .band {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: var(--event);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    opacity: 0.36;
+  }
+  .band.mid { background: var(--ok); }
+  .band.active {
+    opacity: 0.92;
+    border-color: #fff;
+    box-shadow: 0 0 0 2px rgb(0 0 0 / 0.14);
+  }
+  .band.invalid {
+    background: var(--error);
+    opacity: 0.8;
+    font-size: 12px;
+  }
+  .insert-line {
+    position: absolute;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--selected);
+    box-shadow: 0 0 0 2px rgb(251 133 0 / 0.15);
+  }
+
+  .rail {
+    position: absolute;
+    border: 1px solid var(--selected);
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .rail-head {
+    position: absolute;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .rail-slot {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .rail-slot.active {
+    border: 2px solid var(--selected);
+    background: rgb(251 133 0 / 0.12);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .rail-slot small { display: block; font-size: 9px; color: var(--muted); font-weight: 400; }
+  .rail-owner-outline {
+    position: absolute;
+    border: 2px dashed var(--selected);
+    border-radius: 10px;
+    opacity: 0.9;
+  }
+
+  /* ---------- 拖动时的浮动元素 ---------- */
+  .ghost {
+    position: fixed !important;
+    z-index: 1000;
+    margin: 0;
+    pointer-events: none;
+    opacity: 0.86;
+    transform: translate(-50%, -50%) rotate(-1.2deg);
+    box-shadow: 0 18px 40px rgb(0 0 0 / 0.22);
+  }
+  .ghost .ghost-count {
+    position: absolute;
+    top: -9px;
+    right: -9px;
+    padding: 1px 6px;
+    border-radius: 9px;
+    background: var(--selected);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .cursor-label {
+    position: fixed;
+    z-index: 1001;
+    max-width: 360px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    background: var(--text);
+    color: var(--bg);
+    font-size: 12px;
+    line-height: 1.35;
+    pointer-events: none;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  }
+  .cursor-label.good { background: var(--ok); color: #fff; }
+  .cursor-label.bad { background: var(--error); color: #fff; }
+  .cursor-label.muted { background: #4b5563; color: #fff; }
+
+  .tip {
+    position: fixed;
+    left: 50%;
+    bottom: 74px;
+    transform: translateX(-50%);
+    z-index: 30;
+    max-width: min(720px, calc(100% - 40px));
+    padding: 7px 14px;
+    border-radius: 6px;
+    background: var(--text);
+    color: var(--bg);
+    font-size: 12.5px;
+    line-height: 1.5;
+    pointer-events: none;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
+  }
+  .tip.warn { background: var(--error); color: #fff; }
+  .tip.info { background: var(--text); color: var(--bg); }
+  .tip.ok { background: var(--ok); color: #fff; }
+
+  body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select: none; }
+
+  /* ---------- 右侧状态面板 ---------- */
+  .inspector {
+    width: 304px;
+    flex: 0 0 304px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    overflow-y: auto;
+    border-left: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .inspector-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px 4px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .proto-mini {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--code-bg);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .panel {
+    padding: 10px 11px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .panel:empty { display: none; }
+  .panel-title {
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .panel p { margin: 0 0 6px; }
+  .panel p:last-child { margin-bottom: 0; }
+  .muted { color: var(--muted); }
+  .ok { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--error); font-weight: 600; }
+  .drag-node { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .drag-sub { margin-top: 2px; color: var(--muted); font-size: 11px; }
+  .target-line { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+  .keyhint { margin-top: 6px; color: var(--muted); font-size: 11px; }
+  .hint-text { margin: 0 0 6px; }
+  .hint-text:last-child { margin-bottom: 0; }
+
+  .move-node { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .move-row { display: flex; align-items: baseline; gap: 6px; margin-top: 5px; }
+  .move-row > span:first-child { width: 18px; color: var(--muted); }
+  .move-row b { overflow-wrap: anywhere; }
+  .move-row .time { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .move-arrow { margin: 2px 0 0 22px; color: var(--muted); }
+  .move-time { margin-top: 7px; color: var(--selected); font-weight: 600; }
+
+  .timeline { display: flex; flex-direction: column; gap: 2px; }
+  .tl-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 4px 5px;
+    border-radius: 5px;
+    color: var(--text);
+  }
+  .tl-row.active { background: rgb(251 133 0 / 0.12); }
+  .tl-row.moved { box-shadow: inset 3px 0 0 var(--selected); }
+  .tl-idx { width: 16px; flex: 0 0 16px; color: var(--muted); font-size: 10px; text-align: right; }
+  .tl-time { flex: 0 0 38px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tl-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .timeline-title { margin-bottom: 5px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .timeline-title b { color: var(--text); }
+
+  .violation-row { display: flex; gap: 6px; margin-top: 4px; color: var(--error); }
+  .violation-row .dot { flex: 0 0 auto; margin-top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--error); }
+  .clear-row { display: flex; align-items: center; gap: 6px; color: var(--ok); }
+  .clear-row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+  /* ---------- 底部切换栏 ---------- */
+  .switcher {
+    position: fixed;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 7px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    border-radius: 999px;
+    background: #111827;
+    color: #f9fafb;
+    box-shadow: 0 12px 30px rgb(0 0 0 / 0.28);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .switcher button {
+    height: 26px;
+    padding: 0 9px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .switcher button:hover { background: rgb(255 255 255 / 0.13); }
+  .switcher .arrow { width: 28px; padding: 0; font-size: 13px; }
+  .switcher .label {
+    min-width: 132px;
+    padding: 0 4px;
+    text-align: center;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .switcher .sep { width: 1px; height: 18px; margin: 0 4px; background: rgb(255 255 255 / 0.18); }
+  .switcher label { display: flex; align-items: center; gap: 5px; padding: 0 5px; color: #d1d5db; cursor: pointer; }
+  .switcher input { accent-color: var(--selected); }
+  .switcher .proto-tag { color: #9ca3af; font-size: 10px; letter-spacing: 0.08em; padding-right: 4px; }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c;
+      --panel: #1f2328;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --border: #30363d;
+      --event: #4c8dff;
+      --idea: #e3a53a;
+      --idea-bg: #2a2418;
+      --link: #484f58;
+      --error: #ff7b72;
+      --code-bg: #2d333b;
+      --selected: #ffa94d;
+      --ok: #3fb950;
+      --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+    }
+    .canvas {
+      background:
+        radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.06) 1px, transparent 0) 0 0 / 22px 22px,
+        var(--bg);
+    }
+    .cursor-label { background: #e6edf3; color: #16181c; }
+    .cursor-label.muted { background: #4b5563; color: #fff; }
+    .canvas::-webkit-scrollbar-thumb { background: #3b434d; }
+  }
+
+  @media (max-width: 1220px) { .sidebar { display: none; } }
+  @media (max-width: 980px) {
+    .inspector { display: none; }
+    .variant-help { flex-basis: 440px; }
+  }
+  @media (max-width: 720px) {
+    .canvas-head { flex-direction: column; gap: 10px; }
+    .variant-help { flex-basis: auto; width: 100%; }
+    .switcher label, .switcher .sep { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <button type="button" data-fake="新建笔记">＋ 新建笔记</button>
+    <div class="sidebar-list">
+      <button class="sidebar-note active" type="button" data-fake="笔记列表">
+        训练 wheat 检测模型
+        <small>今天 16:40</small>
+      </button>
+      <button class="sidebar-note" type="button" data-fake="笔记列表">
+        周报 2026-W40
+        <small>昨天 21:10</small>
+      </button>
+      <button class="sidebar-note" type="button" data-fake="笔记列表">
+        读《深度工作》
+        <small>10 月 2 日</small>
+      </button>
+      <button class="sidebar-note" type="button" data-fake="笔记列表">
+        服务器迁移清单
+        <small>9 月 28 日</small>
+      </button>
+    </div>
+    <div class="sidebar-foot">demo · 原型里其他功能不可用</div>
+  </aside>
+
+  <main class="main">
+    <header class="canvas-head">
+      <div class="title-wrap">
+        <span class="proto-badge">PROTOTYPE</span>
+        <h1>训练 wheat 检测模型</h1>
+        <div class="subtitle">拖动结点改变位置 · 位置由时间决定</div>
+      </div>
+      <div class="variant-help" id="variantHelp"></div>
+    </header>
+    <div class="canvas" id="canvas">
+      <div class="tree" id="tree">
+        <svg class="links" id="links"></svg>
+        <div class="nodes" id="nodes"></div>
+        <div class="overlay" id="overlay"></div>
+      </div>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+  </main>
+
+  <aside class="inspector">
+    <div class="inspector-title">拖动状态 <span class="proto-mini">原型</span></div>
+    <section class="panel" id="live"></section>
+    <section class="panel">
+      <div class="panel-title">时间规则</div>
+      <p>兄弟结点的顺序由<b>时间</b>决定，不单独保存顺序。</p>
+      <p>拖到两个结点之间，会把它的时间改成两者之间（有空档时取分钟中点；没有空档时用相同时间，靠文件里的先后决定顺序）。</p>
+      <p class="muted">所以拖动的不是“位置”，而是“发生时间”。</p>
+      <p class="muted">父 → 子表示发生得更晚。移动后如果子结点早于父结点，会标红提示，但仍然允许保存。</p>
+    </section>
+    <section class="panel" id="lastMove"></section>
+    <section class="panel" id="timeline"></section>
+    <section class="panel" id="violations"></section>
+  </aside>
+</div>
+
+<div class="cursor-label" id="cursorLabel" hidden></div>
+
+<div class="switcher" role="group" aria-label="原型变体切换">
+  <span class="proto-tag">PROTOTYPE</span>
+  <button class="arrow" id="prevBtn" type="button" aria-label="上一个变体">◀</button>
+  <span class="label" id="variantLabel">A · 间隙插入线</span>
+  <button class="arrow" id="nextBtn" type="button" aria-label="下一个变体">▶</button>
+  <span class="sep"></span>
+  <label><input type="checkbox" id="leftDrag" /> 用左键拖动</label>
+  <button type="button" id="undoBtn">撤销</button>
+  <button type="button" id="resetBtn">重置</button>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ============================================================
+  // 数据：和真实应用一样，兄弟顺序不单独存，由 time 决定。
+  // ============================================================
+  const NODE_W = 190;
+  const NODE_H = 72;
+  const GAP_X = 18;
+  const GAP_Y = 50;
+  const PAD = 24;
+  const HOLD_MS = 320;
+
+  let nextNodeId = 0;
+  const nid = () => "n" + (++nextNodeId);
+
+  function makeNode(text, time, kind, children) {
+    return { id: nid(), text, time, kind: kind || "event", children: children || [] };
+  }
+
+  function sampleTree() {
+    nextNodeId = 0;
+    const root = makeNode("训练 wheat 检测模型", "2026-09-30 14:00");
+    const a = makeNode("跑 baseline", "2026-09-30 14:32");
+    a.children.push(makeNode("对比 YOLOv8n", "2026-09-30 14:50", "idea"));
+    const b = makeNode("试试更大的 backbone", "2026-09-30 14:40", "idea");
+    b.children.push(makeNode("换成 ConvNeXt-T", "2026-09-30 14:58"));
+    const c = makeNode("改 lr=1e-4 重跑", "2026-09-30 15:10");
+    c.children.push(makeNode("mAP 42.1，比之前高", "2026-09-30 15:40"));
+    const d = makeNode("看可视化", "2026-09-30 16:05");
+    d.children.push(makeNode("挑 20 张错误样本", "2026-09-30 16:20"));
+    root.children.push(a, b, c, d);
+    return root;
+  }
+
+  let root = sampleTree();
+  let selectedId = root.id;
+  let lastMove = null;
+  const history = [];
+  let idx = indexTree();
+  let layout = { boxes: new Map(), all: [], width: 0, height: 0 };
+
+  // ============================================================
+  // 时间和树
+  // ============================================================
+  function toMin(t) {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(t);
+    if (!m) return 0;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
+  }
+  function fromMin(v) {
+    const d = new Date(v * 60000);
+    const p = (n) => String(n).padStart(2, "0");
+    return d.getUTCFullYear() + "-" + p(d.getUTCMonth() + 1) + "-" + p(d.getUTCDate()) + " " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes());
+  }
+  function clock(t) { return t.slice(11); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function sortedChildren(node) {
+    return [...node.children].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  }
+  function walk(node, parent, fn) {
+    fn(node, parent);
+    for (const child of sortedChildren(node)) walk(child, node, fn);
+  }
+  function indexTree() {
+    const byId = new Map();
+    const parentById = new Map();
+    const depthById = new Map();
+    function visit(node, parent, depth) {
+      byId.set(node.id, node);
+      if (parent) parentById.set(node.id, parent);
+      depthById.set(node.id, depth);
+      for (const child of sortedChildren(node)) visit(child, node, depth + 1);
+    }
+    visit(root, null, 0);
+    return { byId, parentById, depthById };
+  }
+  function isInSubtree(ancestor, node) {
+    if (!ancestor || !node) return false;
+    if (ancestor === node) return true;
+    return ancestor.children.some((child) => isInSubtree(child, node));
+  }
+  function countDesc(node) {
+    return node.children.reduce((sum, child) => sum + 1 + countDesc(child), 0);
+  }
+  function short(text) {
+    const first = String(text).split("\n")[0] || "（空结点）";
+    return first.length > 18 ? first.slice(0, 18) + "…" : first;
+  }
+  function timeViolations() {
+    const out = [];
+    walk(root, null, (node, parent) => {
+      if (parent && node.time < parent.time) out.push({ child: node, parent });
+    });
+    return out;
+  }
+
+  // ============================================================
+  // 布局：所有结点同宽同高，叶子从左往右排，父结点居中在子结点上方。
+  // ============================================================
+  function computeLayout() {
+    let cursor = 0;
+    const boxes = new Map();
+    function place(node, depth) {
+      const kids = sortedChildren(node);
+      let x;
+      if (kids.length === 0) {
+        x = cursor;
+        cursor += NODE_W + GAP_X;
+      } else {
+        const xs = kids.map((child) => place(child, depth + 1));
+        x = (xs[0] + xs[xs.length - 1]) / 2;
+      }
+      boxes.set(node.id, {
+        id: node.id,
+        node,
+        depth,
+        x,
+        y: depth * (NODE_H + GAP_Y),
+        w: NODE_W,
+        h: NODE_H,
+      });
+      return x;
+    }
+    place(root, 0);
+    const all = [...boxes.values()];
+    const minX = Math.min(...all.map((b) => b.x));
+    const maxX = Math.max(...all.map((b) => b.x + b.w));
+    const maxY = Math.max(...all.map((b) => b.y + b.h));
+    for (const b of all) {
+      b.x = b.x - minX + PAD;
+      b.y += PAD;
+    }
+    layout = {
+      boxes,
+      all,
+      width: maxX - minX + PAD * 2,
+      height: maxY + PAD + 94,
+    };
+  }
+
+  function boxAt(x, y) {
+    for (const box of layout.all) {
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return box;
+    }
+    return null;
+  }
+
+  // ============================================================
+  // 渲染
+  // ============================================================
+  const treeEl = document.getElementById("tree");
+  const nodesEl = document.getElementById("nodes");
+  const linksEl = document.getElementById("links");
+  const overlayEl = document.getElementById("overlay");
+  const tipEl = document.getElementById("tip");
+  const cursorLabelEl = document.getElementById("cursorLabel");
+
+  function render() {
+    idx = indexTree();
+    computeLayout();
+    treeEl.style.width = layout.width + "px";
+    treeEl.style.height = layout.height + "px";
+    linksEl.setAttribute("width", String(layout.width));
+    linksEl.setAttribute("height", String(layout.height));
+    linksEl.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
+
+    const violations = timeViolations();
+    const violationIds = new Set(violations.map((v) => v.child.id));
+
+    nodesEl.innerHTML = "";
+    for (const box of layout.all) {
+      const node = box.node;
+      const el = document.createElement("div");
+      el.className = "node"
+        + (node.kind === "idea" ? " node-idea" : "")
+        + (node.id === selectedId ? " selected" : "")
+        + (violationIds.has(node.id) ? " too-early" : "")
+        + (drag && drag.id === node.id ? " drag-source" : "");
+      el.dataset.id = node.id;
+      el.style.left = box.x + "px";
+      el.style.top = box.y + "px";
+      el.style.width = box.w + "px";
+      el.style.minHeight = box.h + "px";
+
+      const meta = document.createElement("div");
+      meta.className = "node-meta";
+      if (node.kind === "idea") {
+        const icon = document.createElement("span");
+        icon.className = "node-icon";
+        icon.textContent = "💡";
+        meta.appendChild(icon);
+      }
+      const time = document.createElement("time");
+      time.textContent = clock(node.time);
+      time.title = node.time + (violationIds.has(node.id) ? "（早于父结点）" : "");
+      meta.appendChild(time);
+      if (node.children.length > 0) {
+        const count = document.createElement("span");
+        count.className = "node-count";
+        count.textContent = "↓ " + countDesc(node);
+        count.title = "含 " + countDesc(node) + " 个后代";
+        meta.appendChild(count);
+      }
+      el.appendChild(meta);
+
+      const text = document.createElement("div");
+      text.className = "node-text";
+      text.textContent = node.text;
+      el.appendChild(text);
+
+      nodesEl.appendChild(el);
+    }
+
+    linksEl.innerHTML = "";
+    for (const box of layout.all) {
+      const parent = idx.parentById.get(box.id);
+      if (!parent) continue;
+      const pb = layout.boxes.get(parent.id);
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const x1 = pb.x + pb.w / 2;
+      const y1 = pb.y + pb.h;
+      const x2 = box.x + box.w / 2;
+      const mid = (y1 + box.y) / 2;
+      path.setAttribute("d", "M" + x1 + "," + y1 + " C" + x1 + "," + mid + " " + x2 + "," + mid + " " + x2 + "," + box.y);
+      linksEl.appendChild(path);
+    }
+
+    renderInspector(violations);
+  }
+
+  function showTip(text, tone) {
+    tipEl.textContent = text;
+    tipEl.className = "tip " + (tone || "info");
+    tipEl.hidden = false;
+    clearTimeout(showTip.timer);
+    showTip.timer = setTimeout(() => {
+      tipEl.hidden = true;
+    }, 3600);
+  }
+
+  // ============================================================
+  // 状态面板
+  // ============================================================
+  function updateLivePanel() {
+    const panel = document.getElementById("live");
+    if (!drag) {
+      const btn = leftDragEnabled ? "左键" : "右键";
+      panel.innerHTML =
+        '<div class="panel-title">怎么开始</div>'
+        + '<p class="hint-text">按住<b>' + btn + '</b>约 0.3 秒抓起一个结点' + (leftDragEnabled ? "" : "（也可以在底部勾选“用左键拖动”）") + '。</p>'
+        + '<p class="hint-text muted">' + esc(VARIANTS[variant].help) + "</p>";
+      return;
+    }
+    const node = idx.byId.get(drag.id);
+    const target = drag.target;
+    let targetHtml = '<span class="muted">把鼠标移到目标位置</span>';
+    if (target && (target.invalid || target.pending || target.parentId)) {
+      if (target.invalid) targetHtml = '<span class="bad">' + esc(target.reason || "不能放在这里") + "</span>";
+      else if (target.pending) targetHtml = '<span class="muted">' + esc(target.reason || "选择一个槽位") + "</span>";
+      else targetHtml = '<span class="ok">' + esc(target.label || "") + "</span>" + (target.same ? '<span class="muted">（位置不变）</span>' : "");
+    }
+    panel.innerHTML =
+      '<div class="panel-title">正在拖动</div>'
+      + '<div class="drag-node">「' + esc(node.text) + '」 <span class="muted">' + clock(node.time) + "</span></div>"
+      + '<div class="drag-sub">含 ' + countDesc(node) + " 个后代，会一起移动</div>"
+      + '<div class="target-line">' + targetHtml + "</div>"
+      + '<div class="keyhint">Esc 取消 · 松开鼠标放下</div>';
+  }
+
+  function renderInspector(violations) {
+    updateLivePanel();
+
+    const lastEl = document.getElementById("lastMove");
+    if (lastMove) {
+      lastEl.innerHTML =
+        '<div class="panel-title">上次移动</div>'
+        + '<div class="move-node">「' + esc(lastMove.text) + '」</div>'
+        + '<div class="move-row"><span>从</span><b>' + esc(lastMove.oldParentText) + '</b><span class="time">' + clock(lastMove.oldTime) + "</span></div>"
+        + '<div class="move-arrow">↓</div>'
+        + '<div class="move-row"><span>到</span><b>' + esc(lastMove.newParentText) + '</b><span class="time">' + clock(lastMove.newTime) + "</span></div>"
+        + '<div class="move-time">时间 ' + clock(lastMove.oldTime) + " → " + clock(lastMove.newTime) + "</div>";
+    } else {
+      lastEl.innerHTML = "";
+    }
+
+    const timelineEl = document.getElementById("timeline");
+    const focusParentId = drag && drag.target && drag.target.parentId
+      ? drag.target.parentId
+      : lastMove
+        ? lastMove.parentId
+        : (idx.parentById.get(selectedId) || root).id;
+    const focusParent = idx.byId.get(focusParentId) || root;
+    const children = sortedChildren(focusParent);
+    const rows = children.length
+      ? children.map((node, i) =>
+          '<div class="tl-row'
+          + (node.id === selectedId ? " active" : "")
+          + (lastMove && node.id === lastMove.id ? " moved" : "")
+          + '"><span class="tl-idx">' + (i + 1) + '</span><span class="tl-time">' + clock(node.time) + '</span><span class="tl-text" title="' + esc(node.text) + '">' + esc(node.text) + "</span></div>"
+        ).join("")
+      : '<div class="muted">还没有子结点</div>';
+    timelineEl.innerHTML =
+      '<div class="timeline-title">「<b>' + esc(focusParent.text) + '</b>」的孩子（按时间）</div>'
+      + '<div class="timeline">' + rows + "</div>";
+
+    const violationEl = document.getElementById("violations");
+    if (violations.length === 0) {
+      violationEl.innerHTML = '<div class="panel-title">时间检查</div><div class="clear-row"><span class="dot"></span>没有子结点早于父结点</div>';
+    } else {
+      const rowsV = violations.slice(0, 5).map((v) =>
+        '<div class="violation-row"><span class="dot"></span><span>「' + esc(short(v.child.text)) + "」" + clock(v.child.time) + ' 早于父结点「' + esc(short(v.parent.text)) + "」" + clock(v.parent.time) + "</span></div>"
+      ).join("");
+      violationEl.innerHTML =
+        '<div class="panel-title">时间检查</div>'
+        + '<p class="bad">' + violations.length + " 个子结点早于父结点（仍然允许保存）</p>"
+        + rowsV
+        + (violations.length > 5 ? '<p class="muted">还有 ' + (violations.length - 5) + " 个…</p>" : "");
+    }
+  }
+
+  // ============================================================
+  // 变体
+  // ============================================================
+  const VARIANTS = {
+    A: {
+      name: "间隙插入线",
+      help: "按住右键抓起结点，拖到两个结点之间的空隙。空隙出现橙色细线时松开；拖到某个结点下方可以让它成为该结点的子结点。",
+      dragHint: "把结点拖到两个结点之间的空隙，出现橙色插入线时松开。",
+    },
+    B: {
+      name: "三区热区",
+      help: "抓起结点后，拖到目标结点上。目标会分成三段：上段插到它前面，中段放进它里面（成为子结点），下段插到它后面。",
+      dragHint: "把结点拖到目标结点上，选上/中/下三段之一。",
+    },
+    C: {
+      name: "父结点 + 槽位",
+      help: "抓起结点后，悬停在目标父结点上，它下面会展开一排位置槽。把结点拖到某个槽里松开：先选放到谁下面，再选第几个孩子。",
+      dragHint: "悬停目标父结点，再把结点拖到展开的槽位里。",
+    },
+  };
+  let variant = "A";
+  let leftDragEnabled = false;
+
+  function setVariant(next, writeUrl) {
+    if (!VARIANTS[next]) next = "A";
+    if (drag || hold) cancelInteraction(true);
+    variant = next;
+    document.getElementById("variantLabel").textContent = next + " · " + VARIANTS[next].name;
+    document.getElementById("variantHelp").innerHTML =
+      "<b>" + next + " · " + VARIANTS[next].name + "</b>　" + esc(VARIANTS[next].help)
+      + '<div class="muted" style="margin-top:4px">三种变体都支持：Esc 取消，Ctrl+Z 撤销，底部切换。</div>';
+    rail = null;
+    clearOverlay();
+    updateLivePanel();
+    if (writeUrl) {
+      try {
+        const url = new URL(location.href);
+        url.searchParams.set("variant", next);
+        history.replaceState(null, "", url);
+      } catch (_) { /* file:// 下可能不允许改 URL */ }
+    }
+  }
+
+  function cycleVariant(delta) {
+    const keys = ["A", "B", "C"];
+    const i = keys.indexOf(variant);
+    setVariant(keys[(i + delta + keys.length) % keys.length], true);
+  }
+
+  // ============================================================
+  // 交互状态
+  // ============================================================
+  let hold = null;
+  let drag = null;
+  let rail = null;
+  let lastPointer = { x: 0, y: 0 };
+
+  function selectNode(id) {
+    if (!id || id === selectedId) return;
+    selectedId = id;
+    render();
+  }
+
+  function cancelHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold.el.classList.remove("holding");
+    hold = null;
+  }
+
+  function armDrag(id, x, y) {
+    const node = idx.byId.get(id);
+    if (!node) return;
+    if (id === root.id) {
+      showTip("根结点不能移动；可以移动它的子结点。", "warn");
+      return;
+    }
+    selectedId = id;
+    rail = null;
+    drag = { id, target: null, ghost: null };
+    document.body.classList.add("is-dragging");
+
+    const source = nodesEl.querySelector('.node[data-id="' + id + '"]');
+    if (source) {
+      source.classList.add("drag-source");
+      const ghost = source.cloneNode(true);
+      ghost.classList.remove("selected", "drag-source", "holding");
+      ghost.removeAttribute("style");
+      ghost.classList.add("ghost");
+      ghost.style.width = source.offsetWidth + "px";
+      ghost.style.minHeight = source.offsetHeight + "px";
+      if (node.children.length > 0) {
+        const badge = document.createElement("span");
+        badge.className = "ghost-count";
+        badge.textContent = "+" + countDesc(node);
+        ghost.appendChild(badge);
+      }
+      document.body.appendChild(ghost);
+      drag.ghost = ghost;
+    }
+    positionGhost(x, y);
+    updateLivePanel();
+    showTip("抓起「" + short(node.text) + "」。" + VARIANTS[variant].dragHint, "info");
+    updateTargetFromPoint(x, y);
+  }
+
+  function positionGhost(x, y) {
+    lastPointer = { x, y };
+    if (!drag || !drag.ghost) return;
+    drag.ghost.style.left = x + "px";
+    drag.ghost.style.top = y + "px";
+  }
+
+  function clearOverlay() {
+    overlayEl.innerHTML = "";
+  }
+
+  function drawTarget(target) {
+    if (variant === "A") drawGapTarget(target);
+    else if (variant === "B") drawBandTarget(target);
+    else drawRailTarget(target);
+  }
+
+  function updateTargetFromPoint(clientX, clientY) {
+    if (!drag) return;
+    const rect = treeEl.getBoundingClientRect();
+    const tx = clientX - rect.left;
+    const ty = clientY - rect.top;
+    const target = variant === "A"
+      ? computeGapTarget(tx, ty)
+      : variant === "B"
+        ? computeBandTarget(tx, ty)
+        : computeRailTarget(tx, ty);
+    drag.target = target;
+    drawTarget(target);
+    updateLivePanel();
+    updateCursorLabel(clientX, clientY, target);
+  }
+
+  function updateCursorLabel(clientX, clientY, target) {
+    if (!drag) {
+      cursorLabelEl.hidden = true;
+      return;
+    }
+    let text = "";
+    let cls = "cursor-label";
+    if (!target || (!target.invalid && !target.pending && !target.parentId)) {
+      text = "拖到有效位置";
+      cls += " muted";
+    } else if (target.invalid) {
+      text = target.reason || "不能放在这里";
+      cls += " bad";
+    } else if (target.pending) {
+      text = target.reason || "选择一个槽位";
+      cls += " muted";
+    } else {
+      text = (target.label || "") + (target.same ? "（位置不变）" : "");
+      cls += " good";
+    }
+    cursorLabelEl.textContent = text;
+    cursorLabelEl.className = cls;
+    cursorLabelEl.hidden = false;
+    let x = clientX + 18;
+    let y = clientY + 18;
+    const r = cursorLabelEl.getBoundingClientRect();
+    if (x + r.width > window.innerWidth - 8) x = clientX - r.width - 12;
+    if (y + r.height > window.innerHeight - 8) y = clientY - r.height - 12;
+    cursorLabelEl.style.left = Math.max(8, x) + "px";
+    cursorLabelEl.style.top = Math.max(8, y) + "px";
+  }
+
+  function cleanupDrag() {
+    if (drag && drag.ghost) drag.ghost.remove();
+    const source = drag ? nodesEl.querySelector('.node[data-id="' + drag.id + '"]') : null;
+    if (source) source.classList.remove("drag-source");
+    drag = null;
+    rail = null;
+    document.body.classList.remove("is-dragging");
+    clearOverlay();
+    cursorLabelEl.hidden = true;
+    updateLivePanel();
+  }
+
+  function cleanupListeners() {
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerCancel);
+    window.removeEventListener("blur", onWindowBlur);
+  }
+
+  function cancelInteraction(silent) {
+    const wasDragging = !!drag;
+    if (hold) cancelHold();
+    if (drag) cleanupDrag();
+    cleanupListeners();
+    if (!silent && wasDragging) showTip("已取消，结点没有移动。", "warn");
+  }
+
+  // ============================================================
+  // 指针事件
+  // ============================================================
+  function onPointerDown(e) {
+    if (e.button !== 0 && e.button !== 2) return;
+    const el = e.target.closest(".node");
+    if (!el) return;
+    const id = el.dataset.id;
+    if (!id || !idx.byId.has(id)) return;
+
+    if (e.button === 2) e.preventDefault();
+    if (drag || hold) return;
+
+    if (e.button === 0 && !leftDragEnabled) {
+      selectNode(id);
+      return;
+    }
+    if (id === root.id) {
+      selectNode(id);
+      showTip("根结点不能移动；可以移动它的子结点。", "warn");
+      return;
+    }
+
+    hold = { id, x: e.clientX, y: e.clientY, button: e.button, el, timer: 0 };
+    el.classList.add("holding");
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    hold.timer = setTimeout(() => {
+      if (!hold) return;
+      const h = hold;
+      hold = null;
+      h.el.classList.remove("holding");
+      armDrag(h.id, h.x, h.y);
+    }, HOLD_MS);
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("blur", onWindowBlur);
+  }
+
+  function onPointerMove(e) {
+    if (hold) {
+      if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) {
+        const wasRight = hold.button === 2;
+        cancelHold();
+        if (wasRight) showTip("先按住不动约 0.3 秒，再开始拖动。", "info");
+      }
+      return;
+    }
+    if (!drag) return;
+    positionGhost(e.clientX, e.clientY);
+    updateTargetFromPoint(e.clientX, e.clientY);
+  }
+
+  function onPointerUp() {
+    if (hold) {
+      const h = hold;
+      cancelHold();
+      cleanupListeners();
+      if (h.button === 0) selectNode(h.id);
+      else showTip("按住右键约 0.3 秒再拖动；松手太快不会移动。", "info");
+      return;
+    }
+    if (!drag) {
+      cleanupListeners();
+      return;
+    }
+    const target = drag.target;
+    const dragId = drag.id;
+    cleanupDrag();
+    cleanupListeners();
+    if (!target) {
+      showTip("没有放到有效位置，已取消。", "warn");
+      return;
+    }
+    if (target.invalid) {
+      showTip(target.reason || "不能放在这里。", "warn");
+      return;
+    }
+    if (target.pending) {
+      showTip(target.reason || "请把结点拖到槽位里再松开。", "warn");
+      return;
+    }
+    applyMove(dragId, target.parentId, target.index);
+  }
+
+  function onPointerCancel() {
+    cancelInteraction(false);
+  }
+
+  function onWindowBlur() {
+    cancelInteraction(true);
+  }
+
+  // ============================================================
+  // 变体 A：间隙插入线
+  // ============================================================
+  function collectGaps() {
+    const dragged = idx.byId.get(drag.id);
+    const gaps = [];
+    for (const box of layout.all) {
+      const parent = box.node;
+      if (isInSubtree(dragged, parent)) continue;
+      const kids = sortedChildren(parent)
+        .filter((child) => child.id !== dragged.id)
+        .map((child) => layout.boxes.get(child.id))
+        .filter(Boolean);
+      if (kids.length === 0) {
+        gaps.push({
+          parentId: parent.id,
+          index: 0,
+          x: box.x + box.w / 2,
+          y: box.y + box.h + 7,
+          h: 26,
+          empty: true,
+        });
+        continue;
+      }
+      const first = kids[0];
+      const last = kids[kids.length - 1];
+      gaps.push({
+        parentId: parent.id,
+        index: 0,
+        x: first.x - GAP_X / 2,
+        y: first.y,
+        h: first.h,
+        empty: false,
+      });
+      for (let i = 1; i < kids.length; i++) {
+        gaps.push({
+          parentId: parent.id,
+          index: i,
+          x: (kids[i - 1].x + kids[i - 1].w + kids[i].x) / 2,
+          y: kids[i].y,
+          h: kids[i].h,
+          empty: false,
+        });
+      }
+      gaps.push({
+        parentId: parent.id,
+        index: kids.length,
+        x: last.x + last.w + GAP_X / 2,
+        y: last.y,
+        h: last.h,
+        empty: false,
+      });
+    }
+    return gaps;
+  }
+
+  function computeGapTarget(tx, ty) {
+    const gaps = collectGaps();
+    let best = null;
+    let bestScore = Infinity;
+    for (const gap of gaps) {
+      const dy = ty < gap.y ? gap.y - ty : ty > gap.y + gap.h ? ty - (gap.y + gap.h) : 0;
+      if (dy > 26) continue;
+      const dx = Math.abs(tx - gap.x);
+      if (dx > 40) continue;
+      const score = dx + dy * 0.6;
+      if (score < bestScore) {
+        bestScore = score;
+        best = gap;
+      }
+    }
+    if (!best) return { gaps };
+    const label = describeGap(best.parentId, best.index);
+    return {
+      gaps,
+      gap: best,
+      parentId: best.parentId,
+      index: best.index,
+      valid: isValidMove(best.parentId, best.index),
+      same: isSamePosition(best.parentId, best.index),
+      label,
+    };
+  }
+
+  function describeGap(parentId, index) {
+    const parent = idx.byId.get(parentId);
+    if (!parent) return "";
+    const kids = sortedChildren(parent).filter((child) => child.id !== drag.id);
+    if (kids.length === 0) return "成为「" + short(parent.text) + "」的子结点";
+    if (index <= 0) return "插到「" + short(kids[0].text) + "」前面";
+    if (index >= kids.length) return "插到「" + short(kids[kids.length - 1].text) + "」后面";
+    return "插到「" + short(kids[index - 1].text) + "」和「" + short(kids[index].text) + "」之间";
+  }
+
+  function drawGapTarget(target) {
+    overlayEl.innerHTML = "";
+    if (!target || !target.gaps) return;
+    for (const gap of target.gaps) {
+      const active = target.gap === gap;
+      const el = document.createElement("div");
+      el.className = "gap-line" + (active ? " active" : "") + (gap.empty ? " empty" : "");
+      if (gap.empty) {
+        if (active) {
+          el.style.left = (gap.x - 38) + "px";
+          el.style.top = (gap.y - 2) + "px";
+          el.style.width = "76px";
+          el.style.height = "28px";
+          el.textContent = "放入";
+        } else {
+          el.style.left = (gap.x - 4) + "px";
+          el.style.top = (gap.y + 8) + "px";
+          el.style.width = "8px";
+          el.style.height = "8px";
+        }
+      } else {
+        el.style.left = (gap.x - (active ? 1.5 : 0.5)) + "px";
+        el.style.top = (gap.y - 7) + "px";
+        el.style.width = active ? "3px" : "1px";
+        el.style.height = (gap.h + 14) + "px";
+      }
+      overlayEl.appendChild(el);
+    }
+  }
+
+  // ============================================================
+  // 变体 B：三区热区
+  // ============================================================
+  function computeBandTarget(tx, ty) {
+    const box = boxAt(tx, ty);
+    if (!box) return null;
+    const dragged = idx.byId.get(drag.id);
+    if (isInSubtree(dragged, box.node)) {
+      return {
+        box,
+        band: "invalid",
+        invalid: true,
+        reason: box.node.id === drag.id ? "这是正在拖动的结点" : "不能放进自己的子树里",
+      };
+    }
+    const rel = (ty - box.y) / box.h;
+    let band;
+    let parentId;
+    let index;
+    let label;
+    if (rel < 0.22 || rel > 0.78) {
+      band = rel < 0.22 ? "before" : "after";
+      const parent = idx.parentById.get(box.node.id);
+      if (!parent) {
+        return {
+          box,
+          band,
+          invalid: true,
+          reason: "根结点没有兄弟，不能插到它" + (band === "before" ? "前面" : "后面"),
+        };
+      }
+      parentId = parent.id;
+      const kids = sortedChildren(parent).filter((child) => child.id !== drag.id);
+      const at = kids.findIndex((child) => child.id === box.node.id);
+      index = band === "before" ? at : at + 1;
+      label = describeGap(parentId, index);
+    } else {
+      band = "inside";
+      parentId = box.node.id;
+      const kids = sortedChildren(box.node).filter((child) => child.id !== drag.id);
+      index = kids.length;
+      label = "成为「" + short(box.node.text) + "」的子结点";
+    }
+    return {
+      box,
+      band,
+      parentId,
+      index,
+      valid: isValidMove(parentId, index),
+      same: isSamePosition(parentId, index),
+      label,
+    };
+  }
+
+  function drawBandTarget(target) {
+    overlayEl.innerHTML = "";
+    if (!target || !target.box) return;
+    const b = target.box;
+    if (target.invalid) {
+      const el = document.createElement("div");
+      el.className = "band invalid";
+      el.style.left = b.x + "px";
+      el.style.top = b.y + "px";
+      el.style.width = b.w + "px";
+      el.style.height = b.h + "px";
+      el.textContent = "不能放在这里";
+      overlayEl.appendChild(el);
+      return;
+    }
+    const bands = [
+      { key: "before", top: 0, height: b.h * 0.22, text: "插到前面" },
+      { key: "inside", top: b.h * 0.22, height: b.h * 0.56, text: "放进里面", mid: true },
+      { key: "after", top: b.h * 0.78, height: b.h * 0.22, text: "插到后面" },
+    ];
+    for (const item of bands) {
+      const el = document.createElement("div");
+      el.className = "band" + (item.mid ? " mid" : "") + (target.band === item.key ? " active" : "");
+      el.style.left = b.x + "px";
+      el.style.top = (b.y + item.top) + "px";
+      el.style.width = b.w + "px";
+      el.style.height = item.height + "px";
+      el.textContent = item.text;
+      overlayEl.appendChild(el);
+    }
+    if (target.band === "before" || target.band === "after") {
+      const line = document.createElement("div");
+      line.className = "insert-line";
+      line.style.left = (b.x - 14) + "px";
+      line.style.width = (b.w + 28) + "px";
+      line.style.top = (target.band === "before" ? b.y - 2 : b.y + b.h - 1) + "px";
+      overlayEl.appendChild(line);
+    }
+  }
+
+  // ============================================================
+  // 变体 C：父结点 + 槽位
+  // ============================================================
+  function makeRail(box) {
+    const kids = sortedChildren(box.node).filter((child) => child.id !== drag.id);
+    const slotW = 58;
+    const slotGap = 7;
+    const pad = 9;
+    const count = kids.length + 1;
+    const railW = count * slotW + (count - 1) * slotGap + pad * 2;
+    let railX = box.x + box.w / 2 - railW / 2;
+    railX = Math.max(6, Math.min(layout.width - railW - 6, railX));
+    // 槽位紧贴父结点：鼠标从结点移到槽位时中间不能有“空白地带”，
+    // 否则 computeRailTarget 会以为鼠标离开了槽位，把整排槽位关掉。
+    let railY = box.y + box.h;
+    if (railY + 58 > layout.height - 4) railY = Math.max(6, box.y - 58);
+    const slots = [];
+    for (let i = 0; i < count; i++) {
+      slots.push({
+        index: i,
+        x: railX + pad + i * (slotW + slotGap),
+        y: railY + 24,
+        w: slotW,
+        h: 28,
+      });
+    }
+    return {
+      ownerId: box.node.id,
+      x: railX,
+      y: railY,
+      w: railW,
+      h: 58,
+      slots,
+      kids,
+    };
+  }
+
+  function computeRailTarget(tx, ty) {
+    const dragged = idx.byId.get(drag.id);
+    if (rail) {
+      let hit = null;
+      let bestDx = Infinity;
+      for (const slot of rail.slots) {
+        if (ty < slot.y || ty > slot.y + slot.h) continue;
+        const dx = Math.abs(tx - (slot.x + slot.w / 2));
+        if (dx <= slot.w / 2 + 4 && dx < bestDx) {
+          bestDx = dx;
+          hit = slot;
+        }
+      }
+      if (hit) {
+        return {
+          rail,
+          slot: hit,
+          parentId: rail.ownerId,
+          index: hit.index,
+          valid: isValidMove(rail.ownerId, hit.index),
+          same: isSamePosition(rail.ownerId, hit.index),
+          label: describeSlot(rail.ownerId, hit.index),
+        };
+      }
+      if (tx >= rail.x && tx <= rail.x + rail.w && ty >= rail.y && ty <= rail.y + rail.h) {
+        return {
+          rail,
+          parentId: rail.ownerId,
+          index: rail.kids.length,
+          pending: true,
+          reason: "把结点拖到下面某个槽位里",
+        };
+      }
+      const ownerBox = layout.boxes.get(rail.ownerId);
+      if (ownerBox && tx >= ownerBox.x && tx <= ownerBox.x + ownerBox.w && ty >= ownerBox.y && ty <= ownerBox.y + ownerBox.h) {
+        return {
+          rail,
+          parentId: rail.ownerId,
+          index: rail.kids.length,
+          pending: true,
+          reason: "把结点拖到下面的槽位里",
+        };
+      }
+      rail = null;
+    }
+
+    const box = boxAt(tx, ty);
+    if (!box) return null;
+    if (isInSubtree(dragged, box.node)) {
+      return {
+        box,
+        invalid: true,
+        reason: box.node.id === drag.id ? "这是正在拖动的结点" : "不能放进自己的子树里",
+      };
+    }
+    rail = makeRail(box);
+    return {
+      rail,
+      parentId: rail.ownerId,
+      index: rail.kids.length,
+      pending: true,
+      reason: "把结点拖到下面的槽位里",
+    };
+  }
+
+  function describeSlot(parentId, index) {
+    const parent = idx.byId.get(parentId);
+    if (!parent) return "";
+    return "成为「" + short(parent.text) + "」的第 " + (index + 1) + " 个孩子";
+  }
+
+  function drawRailTarget(target) {
+    overlayEl.innerHTML = "";
+    if (!target || !target.rail) return;
+    const r = target.rail;
+    const ownerBox = layout.boxes.get(r.ownerId);
+    if (ownerBox) {
+      const outline = document.createElement("div");
+      outline.className = "rail-owner-outline";
+      outline.style.left = (ownerBox.x - 5) + "px";
+      outline.style.top = (ownerBox.y - 5) + "px";
+      outline.style.width = (ownerBox.w + 10) + "px";
+      outline.style.height = (ownerBox.h + 10) + "px";
+      overlayEl.appendChild(outline);
+    }
+    const rail = document.createElement("div");
+    rail.className = "rail";
+    rail.style.left = r.x + "px";
+    rail.style.top = r.y + "px";
+    rail.style.width = r.w + "px";
+    rail.style.height = r.h + "px";
+    overlayEl.appendChild(rail);
+    const head = document.createElement("div");
+    head.className = "rail-head";
+    head.style.left = (r.x + 9) + "px";
+    head.style.top = (r.y + 6) + "px";
+    head.textContent = "插入到「" + short((idx.byId.get(r.ownerId) || {}).text || "") + "」的孩子里";
+    overlayEl.appendChild(head);
+    for (const slot of r.slots) {
+      const el = document.createElement("div");
+      el.className = "rail-slot" + (target.slot === slot ? " active" : "");
+      el.style.left = slot.x + "px";
+      el.style.top = slot.y + "px";
+      el.style.width = slot.w + "px";
+      el.style.height = slot.h + "px";
+      const before = slot.index > 0 ? r.kids[slot.index - 1] : null;
+      el.innerHTML = (slot.index + 1) + "<small>" + (before ? "在 " + clock(before.time) + " 后" : "开头") + "</small>";
+      overlayEl.appendChild(el);
+    }
+  }
+
+  // ============================================================
+  // 目标和移动
+  // ============================================================
+  function isValidMove(parentId, index) {
+    if (!drag) return false;
+    const parent = idx.byId.get(parentId);
+    const dragged = idx.byId.get(drag.id);
+    if (!parent || !dragged) return false;
+    if (isInSubtree(dragged, parent)) return false;
+    if (!Number.isInteger(index) || index < 0) return false;
+    return true;
+  }
+
+  function isSamePosition(parentId, index) {
+    if (!drag) return false;
+    const oldParent = idx.parentById.get(drag.id);
+    if (!oldParent || oldParent.id !== parentId) return false;
+    const full = sortedChildren(oldParent);
+    const currentIndex = full.findIndex((node) => node.id === drag.id);
+    return currentIndex === index;
+  }
+
+  function applyMove(dragId, parentId, index) {
+    const node = idx.byId.get(dragId);
+    const oldParent = idx.parentById.get(dragId);
+    const newParent = idx.byId.get(parentId);
+    if (!node || !oldParent || !newParent) return;
+    if (oldParent.id === parentId) {
+      const full = sortedChildren(oldParent);
+      const currentIndex = full.findIndex((child) => child.id === dragId);
+      if (currentIndex === index) {
+        showTip("位置没有变化。", "info");
+        return;
+      }
+    }
+
+    const before = {
+      root: JSON.parse(JSON.stringify(root)),
+      selectedId,
+    };
+    const oldTime = node.time;
+    const oldParentText = oldParent.text;
+    const oldViolationCount = timeViolations().length;
+
+    oldParent.children = oldParent.children.filter((child) => child.id !== dragId);
+    const siblings = sortedChildren(newParent);
+    const at = Math.max(0, Math.min(index, siblings.length));
+    const prev = siblings[at - 1];
+    const next = siblings[at];
+
+    let newTime = node.time;
+    if (prev && next) {
+      const low = toMin(prev.time);
+      const high = toMin(next.time);
+      newTime = high - low >= 2 ? fromMin(low + Math.floor((high - low) / 2)) : prev.time;
+    } else if (prev) {
+      newTime = fromMin(toMin(prev.time) + 1);
+    } else if (next) {
+      newTime = fromMin(toMin(next.time) - 1);
+    }
+    node.time = newTime;
+    siblings.splice(at, 0, node);
+    newParent.children = siblings;
+
+    history.push(before);
+    lastMove = {
+      id: node.id,
+      text: node.text,
+      parentId: newParent.id,
+      oldParentText,
+      oldTime,
+      newTime,
+      newParentText: newParent.text,
+    };
+    selectedId = node.id;
+    render();
+    const afterViolationCount = timeViolations().length;
+    const extra = afterViolationCount > oldViolationCount
+      ? "；新增 " + (afterViolationCount - oldViolationCount) + " 个时间违规（标红）"
+      : "";
+    showTip("已移动「" + short(node.text) + "」：" + clock(oldTime) + " → " + clock(newTime) + "，现在在「" + short(newParent.text) + "」下面" + extra + "。", "ok");
+  }
+
+  function undo() {
+    const snap = history.pop();
+    if (!snap) {
+      showTip("没有可以撤销的移动。", "info");
+      return;
+    }
+    root = snap.root;
+    selectedId = snap.selectedId;
+    lastMove = null;
+    rail = null;
+    render();
+    showTip("已撤销上一步移动。", "info");
+  }
+
+  function resetAll() {
+    if (drag || hold) cancelInteraction(true);
+    root = sampleTree();
+    selectedId = root.id;
+    lastMove = null;
+    history.length = 0;
+    rail = null;
+    render();
+    showTip("已重置为初始树。", "info");
+  }
+
+  // ============================================================
+  // 事件绑定
+  // ============================================================
+  nodesEl.addEventListener("pointerdown", onPointerDown);
+  nodesEl.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.getElementById("canvas").addEventListener("contextmenu", (e) => e.preventDefault());
+
+  document.getElementById("prevBtn").addEventListener("click", () => cycleVariant(-1));
+  document.getElementById("nextBtn").addEventListener("click", () => cycleVariant(1));
+  document.getElementById("undoBtn").addEventListener("click", undo);
+  document.getElementById("resetBtn").addEventListener("click", resetAll);
+  document.getElementById("leftDrag").addEventListener("change", (e) => {
+    leftDragEnabled = e.target.checked;
+    updateLivePanel();
+    showTip(leftDragEnabled ? "现在可以用左键按住 0.3 秒拖动。" : "左键恢复为单击选中；用右键长按拖动。", "info");
+  });
+
+  document.querySelectorAll("[data-fake]").forEach((el) => {
+    el.addEventListener("click", () => showTip("这是原型，只演示拖动移动；其他功能不在这里实现。", "info"));
+  });
+
+  window.addEventListener("keydown", (e) => {
+    const target = e.target;
+    if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+    if (e.key === "Escape") {
+      if (drag || hold) {
+        e.preventDefault();
+        cancelInteraction(true);
+        showTip("已取消，结点没有移动。", "warn");
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      cycleVariant(-1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      cycleVariant(1);
+    } else if (e.key === "1" || e.key === "2" || e.key === "3") {
+      e.preventDefault();
+      setVariant(["A", "B", "C"][Number(e.key) - 1], true);
+    }
+  });
+
+  // 初始渲染
+  render();
+  const initialVariant = (new URLSearchParams(location.search).get("variant") || "A").toUpperCase();
+  setVariant(VARIANTS[initialVariant] ? initialVariant : "A", false);
+})();
+</script>
+</body>
+</html>

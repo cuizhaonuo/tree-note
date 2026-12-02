@@ -78,7 +78,10 @@ describe("layoutTree sibling order", () => {
   function rows(root: TreeNode): string[][] {
     const { boxes } = layoutTree(root, new Map(), OPTIONS, new Set());
     const result: string[][] = [];
-    for (const box of [...boxes].sort((a, b) => a.x - b.x)) (result[box.depth] ??= []).push(box.node.text);
+    for (const box of [...boxes].sort((a, b) => a.x - b.x)) {
+      if (!result[box.depth]) result[box.depth] = [];
+      result[box.depth].push(box.node.text);
+    }
     return result;
   }
 

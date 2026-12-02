@@ -1,6 +1,7 @@
 // 服务器端的笔记库：数据目录下每篇笔记一个 `.md` 文件，文件名由标题生成。
 
 import { createHash } from "node:crypto";
+import type { Dirent, Stats } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { noteFileName } from "../core/fileName";
@@ -30,7 +31,7 @@ export async function listNotes(dir: string): Promise<NoteEntry[]> {
 
 /** 统计目录顶层 `.md` 文件的个数和总字节数（包括 images/ 里图片的字节数）；目录不存在时都是 0。 */
 export async function dirStats(dir: string): Promise<{ count: number; bytes: number }> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
   } catch (error) {
@@ -41,7 +42,7 @@ export async function dirStats(dir: string): Promise<{ count: number; bytes: num
   let bytes = 0;
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".md")) continue;
-    let stat;
+    let stat: Stats;
     try {
       stat = await fs.stat(path.join(dir, entry.name));
     } catch (error) {
@@ -58,7 +59,7 @@ export async function dirStats(dir: string): Promise<{ count: number; bytes: num
 
 /** images/ 目录里所有文件的总字节数；目录不存在时是 0。 */
 async function imageBytes(dir: string): Promise<number> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
   } catch (error) {

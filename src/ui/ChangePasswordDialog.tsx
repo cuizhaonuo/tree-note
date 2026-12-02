@@ -2,6 +2,17 @@
 
 import { useState, type FormEvent } from "react";
 import { changePassword, HttpError } from "./api";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
   const [oldPassword, setOldPassword] = useState("");
@@ -26,46 +37,61 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      {done ? (
-        <div className="dialog" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-          <p>密码已修改，其他设备需要重新登录。</p>
-          <div className="dialog-actions">
-            <button autoFocus onClick={onClose}>
-              关闭
-            </button>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        className="sm:max-w-md"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") e.stopPropagation();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>修改密码</DialogTitle>
+          <DialogDescription>修改后其他设备需要重新登录。</DialogDescription>
+        </DialogHeader>
+        {done ? (
+          <div className="grid gap-4">
+            <p className="text-sm text-muted-foreground">密码已修改，其他设备需要重新登录。</p>
+            <DialogFooter>
+              <Button autoFocus onClick={onClose}>
+                关闭
+              </Button>
+            </DialogFooter>
           </div>
-        </div>
-      ) : (
-        <form className="dialog" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-          <label htmlFor="old-password">当前密码</label>
-          <input
-            id="old-password"
-            type="password"
-            autoFocus
-            autoComplete="current-password"
-            value={oldPassword}
-            onChange={(e) => setOldPassword(e.target.value)}
-          />
-          <label htmlFor="new-password">新密码（至少 8 个字符）</label>
-          <input
-            id="new-password"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-          />
-          {error && <div className="error">{error}</div>}
-          <div className="dialog-actions">
-            <button type="button" onClick={onClose}>
-              取消
-            </button>
-            <button type="submit" disabled={submitting || !oldPassword || !newPassword}>
-              {submitting ? "修改中…" : "修改密码"}
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
+        ) : (
+          <form className="grid gap-4" onSubmit={submit}>
+            <div className="grid gap-2">
+              <Label htmlFor="old-password">当前密码</Label>
+              <Input
+                id="old-password"
+                type="password"
+                autoFocus
+                autoComplete="current-password"
+                value={oldPassword}
+                onChange={(e) => setOldPassword(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="new-password">新密码（至少 8 个字符）</Label>
+              <Input
+                id="new-password"
+                type="password"
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>
+                取消
+              </Button>
+              <Button type="submit" disabled={submitting || !oldPassword || !newPassword}>
+                {submitting ? "修改中…" : "修改密码"}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

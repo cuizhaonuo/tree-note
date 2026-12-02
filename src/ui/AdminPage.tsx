@@ -2,9 +2,30 @@
 // 针对自己的禁用、改角色不渲染，服务器也会拒绝；重置自己的密码是允许的（重置后自己的会话也会失效）。
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Plus } from "lucide-react";
 import type { Role } from "../server/accounts";
 import * as api from "./api";
 import { HttpError } from "./api";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 
 export function AdminPage({ user }: { user: api.AuthUser }) {
   const [users, setUsers] = useState<api.AdminUser[] | null>(null);
@@ -30,59 +51,125 @@ export function AdminPage({ user }: { user: api.AuthUser }) {
   }
 
   return (
-    <div className="admin-page">
-      <div className="admin-header">
-        <h2>用户管理</h2>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-6 md:p-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">用户管理</h2>
+          <p className="text-sm text-muted-foreground">管理账号、角色和状态。</p>
+        </div>
+        <Button onClick={() => setCreating(true)}>
+          <Plus className="size-4" />
+          新建用户
+        </Button>
       </div>
-      {error && <div className="error">{error}</div>}
-      <button onClick={() => setCreating(true)}>新建用户</button>
-      {users === null && !error && <div className="empty">读取用户列表…</div>}
-      {users !== null && (
-        <table className="admin-users">
-          <thead>
-            <tr>
-              <th>用户名</th>
-              <th>角色</th>
-              <th>状态</th>
-              <th>创建时间</th>
-              <th>最后登录</th>
-              <th>笔记数量</th>
-              <th>占用空间</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => {
-              const isSelf = u.username === user.username;
-              return (
-                <tr key={u.username}>
-                  <td>{u.username}</td>
-                  <td>{roleLabel(u.role)}</td>
-                  <td>{u.status === "active" ? "正常" : "已禁用"}</td>
-                  <td>{formatTime(u.createdAt)}</td>
-                  <td>{u.lastLoginAt === null ? "从未登录" : formatTime(u.lastLoginAt)}</td>
-                  <td>{u.noteCount}</td>
-                  <td>{formatBytes(u.diskBytes)}</td>
-                  <td>
-                    <button onClick={() => setResetTarget(u.username)}>重置密码</button>
-                    {!isSelf && (
-                      <>
-                        <button onClick={() => run(() => api.adminSetStatus(u.username, u.status === "active" ? "disabled" : "active"), "无法修改状态")}>
-                          {u.status === "active" ? "禁用" : "启用"}
-                        </button>
-                        <button onClick={() => run(() => api.adminSetRole(u.username, u.role === "admin" ? "user" : "admin"), "无法修改角色")}>
-                          {u.role === "admin" ? "设为普通用户" : "设为管理员"}
-                        </button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {error && (
+        <div className="w-full rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {error}
+        </div>
       )}
-      {creating && <CreateUserDialog onClose={() => setCreating(false)} onCreated={() => { setCreating(false); refresh(); }} />}
+      {users === null && !error && (
+        <div className="flex w-full items-center justify-center rounded-lg border border-dashed p-10 text-sm text-muted-foreground">
+          读取用户列表…
+        </div>
+      )}
+      {users !== null && (
+        <div className="w-full overflow-hidden rounded-lg border bg-card">
+          <Table>
+            <TableHeader className="bg-muted/50">
+              <TableRow>
+                <TableHead className="px-4">用户名</TableHead>
+                <TableHead className="px-4">角色</TableHead>
+                <TableHead className="px-4">状态</TableHead>
+                <TableHead className="px-4">创建时间</TableHead>
+                <TableHead className="px-4">最后登录</TableHead>
+                <TableHead className="px-4">笔记数量</TableHead>
+                <TableHead className="px-4">占用空间</TableHead>
+                <TableHead className="px-4 text-right">操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {users.map((u) => {
+                const isSelf = u.username === user.username;
+                return (
+                  <TableRow key={u.username}>
+                    <TableCell className="px-4 font-medium">{u.username}</TableCell>
+                    <TableCell className="px-4">{roleLabel(u.role)}</TableCell>
+                    <TableCell className="px-4">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            u.status === "active" ? "bg-emerald-500" : "bg-destructive",
+                          )}
+                        />
+                        {u.status === "active" ? "正常" : "已禁用"}
+                      </span>
+                    </TableCell>
+                    <TableCell className="px-4 text-muted-foreground">{formatTime(u.createdAt)}</TableCell>
+                    <TableCell className="px-4 text-muted-foreground">
+                      {u.lastLoginAt === null ? "从未登录" : formatTime(u.lastLoginAt)}
+                    </TableCell>
+                    <TableCell className="px-4 tabular-nums">{u.noteCount}</TableCell>
+                    <TableCell className="px-4 tabular-nums">{formatBytes(u.diskBytes)}</TableCell>
+                    <TableCell className="px-4">
+                      <div className="flex justify-end gap-1.5">
+                        <Button variant="outline" size="sm" onClick={() => setResetTarget(u.username)}>
+                          重置密码
+                        </Button>
+                        {!isSelf && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                run(
+                                  () =>
+                                    api.adminSetStatus(
+                                      u.username,
+                                      u.status === "active" ? "disabled" : "active",
+                                    ),
+                                  "无法修改状态",
+                                )
+                              }
+                            >
+                              {u.status === "active" ? "禁用" : "启用"}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                run(
+                                  () =>
+                                    api.adminSetRole(
+                                      u.username,
+                                      u.role === "admin" ? "user" : "admin",
+                                    ),
+                                  "无法修改角色",
+                                )
+                              }
+                            >
+                              {u.role === "admin" ? "设为普通用户" : "设为管理员"}
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {creating && (
+        <CreateUserDialog
+          onClose={() => setCreating(false)}
+          onCreated={() => {
+            setCreating(false);
+            refresh();
+          }}
+        />
+      )}
       {resetTarget && <ResetPasswordDialog username={resetTarget} onClose={() => setResetTarget(null)} />}
     </div>
   );
@@ -112,28 +199,56 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="dialog" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <label htmlFor="new-user-name">用户名</label>
-        <input id="new-user-name" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />
-        <label htmlFor="new-user-password">初始密码（至少 8 个字符）</label>
-        <input id="new-user-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <label htmlFor="new-user-role">角色</label>
-        <select id="new-user-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-          <option value="user">普通用户</option>
-          <option value="admin">管理员</option>
-        </select>
-        {error && <div className="error">{error}</div>}
-        <div className="dialog-actions">
-          <button type="button" onClick={onClose}>
-            取消
-          </button>
-          <button type="submit" disabled={submitting || !username.trim() || !password}>
-            {submitting ? "创建中…" : "创建"}
-          </button>
-        </div>
-      </form>
-    </div>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        className="sm:max-w-md"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") e.stopPropagation();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>新建用户</DialogTitle>
+          <DialogDescription>创建一个新账号并设置初始密码。</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={submit}>
+          <div className="grid gap-2">
+            <Label htmlFor="new-user-name">用户名</Label>
+            <Input id="new-user-name" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="new-user-password">初始密码（至少 8 个字符）</Label>
+            <Input
+              id="new-user-password"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="new-user-role">角色</Label>
+            <select
+              id="new-user-role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as Role)}
+              className="border-input flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+            >
+              <option value="user">普通用户</option>
+              <option value="admin">管理员</option>
+            </select>
+          </div>
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" disabled={submitting || !username.trim() || !password}>
+              {submitting ? "创建中…" : "创建"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -159,39 +274,52 @@ function ResetPasswordDialog({ username, onClose }: { username: string; onClose:
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      {done ? (
-        <div className="dialog" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-          <p>已重置 {username} 的密码，该用户需要重新登录。</p>
-          <div className="dialog-actions">
-            <button autoFocus onClick={onClose}>
-              关闭
-            </button>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        className="sm:max-w-md"
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") e.stopPropagation();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>重置密码</DialogTitle>
+          <DialogDescription>为 {username} 设置新密码，该用户需要重新登录。</DialogDescription>
+        </DialogHeader>
+        {done ? (
+          <div className="grid gap-4">
+            <p className="text-sm text-muted-foreground">已重置 {username} 的密码，该用户需要重新登录。</p>
+            <DialogFooter>
+              <Button autoFocus onClick={onClose}>
+                关闭
+              </Button>
+            </DialogFooter>
           </div>
-        </div>
-      ) : (
-        <form className="dialog" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-          <label htmlFor="reset-password">为 {username} 设置新密码（至少 8 个字符）</label>
-          <input
-            id="reset-password"
-            type="password"
-            autoFocus
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          {error && <div className="error">{error}</div>}
-          <div className="dialog-actions">
-            <button type="button" onClick={onClose}>
-              取消
-            </button>
-            <button type="submit" disabled={submitting || !password}>
-              {submitting ? "重置中…" : "重置密码"}
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
+        ) : (
+          <form className="grid gap-4" onSubmit={submit}>
+            <div className="grid gap-2">
+              <Label htmlFor="reset-password">新密码（至少 8 个字符）</Label>
+              <Input
+                id="reset-password"
+                type="password"
+                autoFocus
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>
+                取消
+              </Button>
+              <Button type="submit" disabled={submitting || !password}>
+                {submitting ? "重置中…" : "重置密码"}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -9,6 +9,7 @@ import { App } from "./App";
 import * as api from "./api";
 import { flushSaves, setCurrentUser } from "./autosave";
 import { LoginPage } from "./LoginPage";
+import { Button } from "@/components/ui/button";
 
 export function SessionGate() {
   // undefined = 还在问服务器；null = 未登录。
@@ -61,25 +62,32 @@ export function SessionGate() {
 
   if (user === undefined && bootError !== null) {
     return (
-      <div className="empty login-loading">
-        <div className="error">{bootError}</div>
-        <button
+      <div className="flex h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-sm text-destructive">{bootError}</p>
+        <Button
+          variant="outline"
           onClick={() => {
             setBootError(null);
             setBootAttempt((n) => n + 1);
           }}
         >
           重试
-        </button>
+        </Button>
       </div>
     );
   }
 
-  if (user === undefined) return <div className="empty login-loading">读取登录状态…</div>;
+  if (user === undefined) {
+    return (
+      <div className="flex h-screen items-center justify-center p-6">
+        <p className="text-sm text-muted-foreground">读取登录状态…</p>
+      </div>
+    );
+  }
 
   if (user === null) {
     return (
-      <div className="login-page">
+      <div className="flex min-h-screen items-center justify-center bg-muted/30 p-6">
         <LoginPage
           onLogin={(loggedIn) => {
             setCurrentUser(loggedIn.username);
@@ -95,7 +103,7 @@ export function SessionGate() {
     <>
       <App user={user} epoch={epoch} onLogout={onLogout} />
       {sessionLost !== null && (
-        <div className="overlay">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-6 backdrop-blur-sm">
           <LoginPage
             notice={sessionLost === "账号已被禁用" ? sessionLost : "登录已过期，请重新登录，未保存的内容已保留"}
             onLogin={(loggedIn) => {
