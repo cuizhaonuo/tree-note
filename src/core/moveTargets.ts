@@ -123,15 +123,15 @@ export function findMoveGap(
   return best;
 }
 
-/** 插入线对应的提示，例如“插到「B」和「C」之间”。 */
+/** 插入线对应的提示，例如“插入到「B」与「C」之间”。 */
 export function describeMoveGap(root: TreeNode, gap: MoveGap, draggedId: string): string {
   const parent = findNode(root, (n) => n.id === gap.parentId);
   if (!parent) return "";
   const siblings = sortedChildren(parent).filter((child) => child.id !== draggedId);
   if (gap.empty || siblings.length === 0) return "成为「" + shortText(parent.text) + "」的子结点";
-  if (gap.index <= 0) return "插到「" + shortText(siblings[0].text) + "」前面";
-  if (gap.index >= siblings.length) return "插到「" + shortText(siblings[siblings.length - 1].text) + "」后面";
-  return "插到「" + shortText(siblings[gap.index - 1].text) + "」和「" + shortText(siblings[gap.index].text) + "」之间";
+  if (gap.index <= 0) return "插入到「" + shortText(siblings[0].text) + "」之前";
+  if (gap.index >= siblings.length) return "插入到「" + shortText(siblings[siblings.length - 1].text) + "」之后";
+  return "插入到「" + shortText(siblings[gap.index - 1].text) + "」与「" + shortText(siblings[gap.index].text) + "」之间";
 }
 
 /** 拖回原来的位置时不改时间，也不记撤销。 */

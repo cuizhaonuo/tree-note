@@ -47,6 +47,17 @@ import { findNode, formatNodeTime, nodeClock, nodeDate, type Note, type TreeNode
 import { uploadImage } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InlineMarkdown } from "./InlineMarkdown";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 const LAYOUT: LayoutOptions = {
   nodeWidth: 220,
@@ -65,6 +76,8 @@ const SCALE_EXTENT: [number, number] = [0.1, 2];
 const HINT_MS = 2500;
 /** 左键按住多久算“抓起”结点。 */
 const HOLD_MS = 320;
+/** 按下这么久之后才显示长按高亮：短按和双击的前一下都不会闪一下。 */
+const HOLD_FEEDBACK_DELAY_MS = 180;
 /** 长按期间手抖这么多像素以内仍算按住。 */
 const HOLD_MOVE_PX = 8;
 /** 拖动时离插入线多少屏幕像素以内算命中。 */
@@ -161,7 +174,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     if (!focus) return;
     const node = locateHit(state.note.root, focus.target);
     if (!node) {
-      setHint({ text: "找不到这个结点，笔记在搜索之后被修改过，请重新搜索" });
+      setHint({ text: "未找到该结点：笔记在搜索后已被修改，请重新搜索" });
       return;
     }
     setState((s) => {
@@ -259,7 +272,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
   const cancelDrag = useCallback(() => {
     const wasGesturing = dragRef.current !== null || press.current !== null;
     clearGesture();
-    if (wasGesturing) setHint({ text: "已取消" });
+    if (wasGesturing) setHint({ text: "操作已取消" });
   }, [clearGesture]);
 
   // 切换笔记等导致画布卸载时，清掉 window 监听和长按计时器。
@@ -313,7 +326,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     clearGesture();
     if (!current) return;
     if (!target) {
-      setHint({ text: "没有放到有效位置，已取消" });
+      setHint({ text: "未找到有效的插入位置，移动已取消" });
       return;
     }
     attempt({ type: "moveNode", nodeId: current.nodeId, parentId: target.gap.parentId, index: target.gap.index });
@@ -330,13 +343,16 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     const target = e.currentTarget;
     const pointerId = e.pointerId;
     suppressClick.current = false;
-    setHoldingId(node.id);
+    // 高亮晚一点出现：双击的第二下通常就落在这段时间里，不会闪一下。
+    const feedbackTimer = window.setTimeout(() => {
+      if (press.current) setHoldingId(node.id);
+    }, HOLD_FEEDBACK_DELAY_MS);
 
     const timer = window.setTimeout(() => {
       press.current = null;
       setHoldingId(null);
       if (node.id === note.root.id) {
-        setHint({ text: "根结点不能移动" });
+        setHint({ text: "根结点不可移动" });
         return;
       }
       try {
@@ -373,6 +389,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
     window.addEventListener("pointercancel", onCancel);
     window.addEventListener("blur", onBlur);
     gestureCleanup.current = () => {
+      window.clearTimeout(feedbackTimer);
       window.clearTimeout(timer);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -596,7 +613,11 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
           onCancel={() => setEditingTitle(false)}
         />
       ) : (
-        <h1 className="note-title" title="点击或按 Ctrl+R 修改标题" onClick={() => setEditingTitle(true)}>
+        <h1
+          className="cursor-text px-8 pb-3 pt-6 text-3xl font-semibold tracking-tight"
+          title="点击或按 Ctrl+R 编辑标题"
+          onClick={() => setEditingTitle(true)}
+        >
           {note.title}
         </h1>
       )}
@@ -665,17 +686,17 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
                   {box.node.kind === "idea" && <span className="node-icon" aria-label="想法">💡</span>}
                   <time
                     dateTime={box.node.time.replace(" ", "T")}
-                    title={isTooEarly ? `${box.node.time}：早于父结点` : box.node.time}
+                    title={isTooEarly ? `${box.node.time}：时间早于父结点` : box.node.time}
                   >
                     {dayMarkerIds.has(box.node.id) ? box.node.time : nodeClock(box.node.time)}
                   </time>
                   {box.node.id === state.cutId && (
-                    <span className="node-cut-badge" title="已剪切，到目标结点按 v 粘贴">
+                    <span className="node-cut-badge" title="已剪切。选择目标结点后按 V 粘贴">
                       ✂ 已剪切
                     </span>
                   )}
                   {isCollapsed && (
-                    <span className="node-hidden-count" title="已折叠，按空格展开">
+                    <span className="node-hidden-count" title="已折叠，按空格键展开">
                       +{hiddenCount(box.node)}
                     </span>
                   )}
@@ -700,7 +721,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
                       <div
                         key={side}
                         className={`node-resize node-resize-${side}`}
-                        title={side.length === 2 ? "拖动同时调整宽高" : "拖动调整大小"}
+                        title={side.length === 2 ? "拖动可同时调整宽高" : "拖动可调整大小"}
                         onPointerDown={(e) => startResize(e, box.node.id, side)}
                         onClick={(e) => e.stopPropagation()}
                         onDoubleClick={(e) => e.stopPropagation()}
@@ -733,7 +754,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
       )}
       {drag && (
         <div className="drag-hint" role="status">
-          {dragTarget ? dragTarget.label + (dragTarget.unchanged ? "（位置不变）" : "") : "把结点拖到两个结点之间的空隙"}
+          {dragTarget ? dragTarget.label + (dragTarget.unchanged ? "（位置不变）" : "") : "将结点拖至两个结点之间的空隙"}
         </div>
       )}
       {hint && (
@@ -770,7 +791,7 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
 function deleteMessage(node: TreeNode): string {
   const descendants = hiddenCount(node);
   const name = node.text.split("\n")[0] || "（空结点）";
-  return `删除“${name}”${descendants > 0 ? `及其下面的 ${descendants} 个结点` : ""}？可以用 Ctrl+Z 撤销。`;
+  return `删除“${name}”${descendants > 0 ? `及其下级 ${descendants} 个结点` : ""}？可使用 Ctrl+Z 撤销。`;
 }
 
 /** 修改结点时间：日期和时间两个输入框，Enter 确认，Esc 取消。 */
@@ -792,24 +813,49 @@ function TimeDialog({
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <form
-        className="dialog"
-        onSubmit={submit}
+    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent
+        className="sm:max-w-sm"
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
+          if (e.key !== "Escape") e.stopPropagation();
         }}
       >
-        <label htmlFor="node-time-date">结点时间（Enter 确认，Esc 取消）</label>
-        <div className="time-inputs">
-          <input id="node-time-date" type="date" required autoFocus value={date} onChange={(e) => setDate(e.target.value)} />
-          <input type="time" required aria-label="时刻" value={clock} onChange={(e) => setClock(e.target.value)} />
-        </div>
-      </form>
-    </div>
+        <DialogHeader>
+          <DialogTitle>修改结点时间</DialogTitle>
+          <DialogDescription>Enter 确认，Esc 取消。</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={submit}>
+          <div className="grid gap-2">
+            <Label htmlFor="node-time-date">日期和时间</Label>
+            <div className="flex gap-2">
+              <Input
+                id="node-time-date"
+                type="date"
+                required
+                autoFocus
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="flex-1"
+              />
+              <Input
+                type="time"
+                required
+                aria-label="时刻"
+                value={clock}
+                onChange={(e) => setClock(e.target.value)}
+                className="w-32"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onCancel}>
+              取消
+            </Button>
+            <Button type="submit">保存</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -836,7 +882,7 @@ function TitleEditor({
 
   return (
     <input
-      className="note-title-input"
+      className="mx-8 mt-6 mb-3 block w-[calc(100%_-_4rem)] rounded-md border bg-transparent px-2 py-1 text-3xl font-semibold tracking-tight outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
       aria-label="笔记标题"
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
@@ -951,7 +997,7 @@ function NodeTextEditor({
 
     let images: ImageSpec[];
     try {
-      onNotice?.("正在上传图片…");
+      onNotice?.("图片上传中…");
       images = await Promise.all(
         files.map(async (file) => ({ alt: "图片", src: (await uploadImage(file)).url })),
       );

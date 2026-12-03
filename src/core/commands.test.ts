@@ -305,7 +305,7 @@ describe("deleteSubtree (Delete)", () => {
 
   it("refuses to delete the root and explains why", () => {
     const before = open(TREE);
-    expect(commandError(before, { type: "deleteSubtree" })).toBe("根结点不能删除");
+    expect(commandError(before, { type: "deleteSubtree" })).toBe("根结点不可删除");
     expect(applyCommand(before, { type: "deleteSubtree" })).toBe(before);
   });
 });
@@ -351,7 +351,7 @@ describe("cut (x) and paste (v)", () => {
 
   it("refuses to cut the root", () => {
     const before = open(TREE);
-    expect(commandError(before, { type: "cut" })).toBe("根结点不能剪切");
+    expect(commandError(before, { type: "cut" })).toBe("根结点不可剪切");
     expect(applyCommand(before, { type: "cut" })).toBe(before);
   });
 
@@ -359,7 +359,7 @@ describe("cut (x) and paste (v)", () => {
     const cut = run(selecting(open(TREE), "A"), [{ type: "cut" }]);
     for (const target of ["A", "A1"]) {
       const before = selecting(cut, target);
-      expect(commandError(before, { type: "paste" })).toBe("不能粘贴到被剪切的结点自己或它的子树里");
+      expect(commandError(before, { type: "paste" })).toBe("不能粘贴到被剪切结点自身或其子树中");
       expect(applyCommand(before, { type: "paste" })).toBe(before);
     }
   });
@@ -528,7 +528,7 @@ describe("moveNode (drag)", () => {
       parentId: before.note.root.id,
       index: 0,
     };
-    expect(commandError(before, command)).toBe("根结点不能移动");
+    expect(commandError(before, command)).toBe("根结点不可移动");
     expect(applyCommand(before, command)).toBe(before);
   });
 
@@ -541,7 +541,7 @@ describe("moveNode (drag)", () => {
         parentId: idOf(before, parentText),
         index: 0,
       };
-      expect(commandError(before, command)).toBe("不能移动到被移动结点自己或它的子树里");
+      expect(commandError(before, command)).toBe("不能移动到该结点自身或其子树中");
       expect(applyCommand(before, command)).toBe(before);
     }
   });

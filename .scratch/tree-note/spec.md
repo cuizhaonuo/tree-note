@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+> **已被部分取代**：平台、无后端、本地文件夹存储、浏览器限制和同步相关的决策，已被 [账号与服务器存储](../accounts-and-server/spec.md) 取代（原因见 [ADR-0001](../../docs/adr/0001-move-to-server-storage.md)）。领域模型、文件格式、键盘映射等其他决策仍然有效。
+
 ## Problem Statement
 
 我过去每天在语雀写一段“今天做了什么”。这是一整段文字，看不出事件的发生顺序，也看不出哪个想法是在做哪件事时冒出来的，必须读完整段才能理解。
@@ -56,7 +58,7 @@
 
 ## Implementation Decisions
 
-- **平台**：浏览器 Web 应用，只支持 Chrome 和 Edge，因为要使用 File System Access API 读写用户授权的本地文件夹。没有后端。
+- **平台**：浏览器 Web 应用，只支持 Chrome 和 Edge，因为要使用 File System Access API 读写用户授权的本地文件夹。没有后端。（已被取代：改为服务器存储，见 [账号与服务器存储](../accounts-and-server/spec.md)。）
 - **技术栈**：Vite + React + TypeScript。布局用 d3-hierarchy 的 tidy tree 算法（自上而下）。连线用 SVG 绘制，结点用 HTML 渲染（方便编辑多行文本）。缩放和平移用 d3-zoom。不使用 React Flow，因为这里的布局完全由树结构决定。
 - **领域模型**：
   - 一篇笔记包含一个标题和一棵树。标题不是结点。
@@ -116,8 +118,8 @@
 ## Out of Scope
 
 - 导入语雀的历史笔记。
-- 手机端，以及 Firefox 和 Safari。
-- 多设备同步和后端（由用户自己用 git 或网盘同步）。
+- 手机端，以及 Firefox 和 Safari。（Firefox 和 Safari 已被取代：迁到服务器后支持电脑上的主流浏览器。）
+- 多设备同步和后端（由用户自己用 git 或网盘同步）。（已被取代：见 [账号与服务器存储](../accounts-and-server/spec.md)。）
 - 图片、代码块等富内容。
 - 想法的状态流转（待办、已执行、放弃）。
 - 文件夹或分组（以后可以用子目录实现）。

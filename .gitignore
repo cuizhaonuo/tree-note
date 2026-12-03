@@ -7,5 +7,7 @@ coverage/
 
 # 本地工具产物：技能副本和工作树，不属于项目源码
 .codebuddy/
+.scratch/visual-check/
+.scratch/visual-chrome/
 .claude/worktrees/
 .agents/skills/chief-of-staff/

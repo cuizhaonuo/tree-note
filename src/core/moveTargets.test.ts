@@ -98,10 +98,10 @@ describe("describeMoveGap", () => {
     const d = node(note, "D");
     const c = node(note, "C");
     const { gaps } = gapsFor(note, "D");
-    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 0), d.id)).toBe("插到「A」前面");
-    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 1), d.id)).toBe("插到「A」和「B」之间");
-    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 2), d.id)).toBe("插到「B」和「C」之间");
-    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 3), d.id)).toBe("插到「C」后面");
+    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 0), d.id)).toBe("插入到「A」之前");
+    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 1), d.id)).toBe("插入到「A」与「B」之间");
+    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 2), d.id)).toBe("插入到「B」与「C」之间");
+    expect(describeMoveGap(note.root, gapAt(gaps, note.root.id, 3), d.id)).toBe("插入到「C」之后");
     expect(describeMoveGap(note.root, gapAt(gaps, c.id, 0), d.id)).toBe("成为「C」的子结点");
   });
 });

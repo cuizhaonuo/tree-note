@@ -1,6 +1,15 @@
 // 需要确认的危险操作（删除结点、删除笔记）：确认按钮默认聚焦，Esc 或点击遮罩取消。
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export function ConfirmDialog({
   message,
@@ -13,29 +22,34 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const confirmRef = useRef<HTMLButtonElement>(null);
+
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div
-        className="dialog"
-        role="alertdialog"
-        aria-labelledby="confirm-dialog-message"
+    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent
+        className="sm:max-w-md"
         onKeyDown={(e) => {
-          // 打开着的画布在 window 上监听按键：在确认按钮上按 Enter 不能再新建结点。
-          e.stopPropagation();
-          if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
+          // 打开着的画布在 window 上监听按键：对话框里的 Enter 等按键不能再作用到树上。
+          if (e.key !== "Escape") e.stopPropagation();
+        }}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          confirmRef.current?.focus();
         }}
       >
-        <p id="confirm-dialog-message">{message}</p>
-        <div className="dialog-actions">
-          <button onClick={onCancel}>取消</button>
-          <button className="danger" autoFocus onClick={onConfirm}>
+        <DialogHeader>
+          <DialogTitle>{confirmLabel}</DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed text-foreground">{message}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            取消
+          </Button>
+          <Button ref={confirmRef} variant="destructive" onClick={onConfirm}>
             {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,211 +1,134 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
 :root {
-  --bg: #f7f7f5;
-  --panel: #ffffff;
-  --text: #1f2328;
-  --muted: #6b7280;
-  --border: #d0d7de;
-  --event: #2f6feb;
-  --idea: #c77c02;
-  --idea-bg: #fffaf0;
-  --link: #8c959f;
-  --error: #cf222e;
-  --code-bg: #eff1f3;
-  --selected: #fb8500;
-  --mark: #fff3a3;
-  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: var(--text);
-  background: var(--bg);
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --selection: oklch(0.55 0 0);
+  /* 侧栏当前笔记：比 accent 重一档，能在 muted/30 的侧栏底色上分辨出来 */
+  --sidebar-active: oklch(0.92 0 0);
+  --idea: oklch(0.66 0.15 70);
+  --idea-bg: oklch(0.98 0.02 90);
 }
+
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #16181c;
-    --panel: #1f2328;
-    --text: #e6edf3;
-    --muted: #8b949e;
-    --border: #30363d;
-    --event: #4c8dff;
-    --idea: #e3a53a;
-    --idea-bg: #2a2418;
-    --link: #484f58;
-    --error: #ff7b72;
-    --code-bg: #2d333b;
-    --selected: #ffa94d;
-  --mark: #6b5a12;
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 12%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --selection: oklch(0.78 0 0);
+    --sidebar-active: oklch(0.3 0 0);
+    --idea: oklch(0.75 0.13 80);
+    --idea-bg: oklch(0.28 0.04 85);
   }
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; }
-button { font: inherit; color: inherit; }
-
-.app { display: flex; height: 100vh; }
-
-.sidebar {
-  width: 260px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-right: 1px solid var(--border);
-  background: var(--panel);
-  overflow-y: auto;
-}
-.sidebar > button {
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  cursor: pointer;
-}
-.note-list { list-style: none; margin: 0; padding: 0; }
-.note-list li { display: flex; align-items: center; border-radius: 6px; }
-.note-list li:hover { background: var(--bg); }
-.note-list button {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-.note-list button.active { background: var(--code-bg); }
-/* 删除按钮平时隐藏，鼠标移到这一项或用 Tab 聚焦时才出现。 */
-.note-list button.note-delete {
-  flex: none;
-  padding: 4px 8px;
-  color: var(--muted);
-  opacity: 0;
-}
-.note-list li:hover .note-delete, .note-list .note-delete:focus-visible { opacity: 1; }
-.note-list button.note-delete:hover { color: var(--error); }
-.note-name { font-size: 14px; }
-.note-date { font-size: 12px; color: var(--muted); }
-
-.sidebar-footer {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.sidebar-username { font-size: 14px; overflow-wrap: anywhere; }
-.sidebar-footer button {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  cursor: pointer;
-  font-size: 13px;
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar-active: var(--sidebar-active);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
-.search-input {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  font: inherit;
-  font-size: 14px;
-  color: inherit;
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { @apply font-sans; }
+  body { @apply bg-background text-foreground antialiased; }
+  button { font: inherit; }
 }
-.search-count { font-size: 12px; color: var(--muted); }
-.search-hits .hit-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-}
-.search-hits .note-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search-hits .note-date { flex: none; font-variant-numeric: tabular-nums; }
-.hit-snippet { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.search-hits mark { padding: 0 1px; border-radius: 2px; background: var(--mark); color: var(--text); }
 
-.main { flex: 1; overflow: auto; position: relative; }
-.empty { padding: 24px; color: var(--muted); }
-.error { color: var(--error); font-size: 13px; }
-.parse-error { padding: 24px; }
-.parse-error h2 { margin-top: 0; color: var(--error); font-size: 18px; }
-
-.canvas { display: flex; flex-direction: column; height: 100%; }
-.note-title { margin: 0; padding: 24px 40px 8px; font-size: 22px; cursor: text; }
-.note-title-input {
-  margin: 0 40px;
-  margin-top: 19px;
-  margin-bottom: 3px;
-  padding: 4px 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel);
-  font: inherit;
-  font-size: 22px;
-  font-weight: bold;
-  color: inherit;
-}
+/* 画布 */
+.canvas { display: flex; flex-direction: column; height: 100%; background: var(--background); }
 .viewport { flex: 1; position: relative; overflow: hidden; cursor: grab; }
 .viewport:active { cursor: grabbing; }
-/* 坐标原点是根结点顶边的中点，d3-zoom 的变换以它为基准。 */
 .tree { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .links { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
-.links path { fill: none; stroke: var(--link); stroke-width: 1.5; }
+.links path { fill: none; stroke: var(--muted-foreground); stroke-width: 1.5; opacity: 0.45; }
 
 .node {
   position: absolute;
-  padding: 6px 10px 8px;
-  border: 2px solid var(--event);
-  border-radius: 8px;
-  background: var(--panel);
+  padding: 8px 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--card-foreground);
   font-size: 14px;
   line-height: 1.45;
   user-select: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
 }
-.node-idea {
-  border-style: dashed;
-  border-color: var(--idea);
-  background: var(--idea-bg);
-}
+.node:hover { border-color: var(--ring); }
+.node-idea { border-color: color-mix(in oklab, var(--idea) 50%, var(--border)); background: var(--idea-bg); }
 .node.selected {
-  box-shadow: 0 0 0 3px var(--selected);
+  border-color: var(--selection);
+  box-shadow: 0 0 0 1px var(--selection), 0 2px 6px rgb(0 0 0 / 0.06);
 }
 
-/* 左键按住 0.3 秒时结点底部显示一条进度，告诉用户还要按多久。 */
-.node.holding { box-shadow: 0 0 0 3px color-mix(in srgb, var(--selected) 30%, transparent); }
-.node.holding::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: -3px;
-  height: 3px;
-  width: 100%;
-  border-radius: 2px;
-  background: var(--selected);
-  transform-origin: left;
-  /* 时长和 TreeCanvas 的 HOLD_MS（320ms）保持一致。 */
-  animation: hold-fill 0.32s linear forwards;
-}
-@keyframes hold-fill {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
+.node.holding { box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 35%, transparent); }
 
-
-/* 拖动移动结点：左键拖动后原结点变淡，跟随鼠标的副本和插入线由 TreeCanvas 渲染。 */
 .node.drag-source { opacity: 0.24; filter: grayscale(0.5); }
-
 .drag-ghost {
   position: fixed !important;
   z-index: 1000;
   margin: 0;
+  border-color: var(--primary);
   pointer-events: none;
-  opacity: 0.86;
-  box-shadow: 0 18px 40px rgb(0 0 0 / 0.22);
+  opacity: 0.9;
+  box-shadow: 0 20px 40px rgb(0 0 0 / 0.18);
 }
 .drag-ghost .node-text {
   display: -webkit-box;
@@ -214,27 +137,10 @@ button { font: inherit; color: inherit; }
   overflow: hidden;
 }
 
-.move-gaps {
-  position: absolute;
-  top: 0;
-  left: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-.move-gap-line {
-  stroke: var(--selected);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  opacity: 0.18;
-}
+.move-gaps { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.move-gap-line { stroke: var(--primary); stroke-width: 1.5; stroke-linecap: round; opacity: 0.18; }
 .move-gap-line.active { stroke-width: 3; opacity: 1; }
-.move-gap-empty {
-  fill: none;
-  stroke: var(--selected);
-  stroke-width: 1.5;
-  stroke-dasharray: 3 3;
-  opacity: 0.3;
-}
+.move-gap-empty { fill: none; stroke: var(--primary); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.3; }
 .move-gap-empty.active { stroke-width: 2; opacity: 1; }
 
 .drag-hint {
@@ -244,267 +150,61 @@ button { font: inherit; color: inherit; }
   transform: translateX(-50%);
   z-index: 30;
   max-width: min(720px, calc(100% - 40px));
-  padding: 6px 14px;
-  border-radius: 6px;
-  background: var(--selected);
-  color: #fff;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--primary-foreground);
   font-size: 13px;
   line-height: 1.5;
   pointer-events: none;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
 }
-
 body.dragging-node { user-select: none; }
 body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 
-/* 拖动边框调整大小：平时不挡鼠标，鼠标移到结点上或选中时启用。
-   四个边只改一个方向，四个角同时改宽高；悬停到哪条边/角就在那里亮一条短线。 */
-.node-resize {
-  position: absolute;
-  z-index: 1;
-  pointer-events: none;
-  touch-action: none;
-}
-.node:hover .node-resize,
-.node.selected .node-resize { pointer-events: auto; }
-
-/* 四条边覆盖整条边框，只有靠近角的一小块被下面的角盖住。 */
-.node-resize-n,
-.node-resize-s { left: 0; right: 0; height: 10px; }
+.node-resize { position: absolute; z-index: 1; pointer-events: none; touch-action: none; }
+.node:hover .node-resize, .node.selected .node-resize { pointer-events: auto; }
+.node-resize-n, .node-resize-s { left: 0; right: 0; height: 10px; }
 .node-resize-n { top: -5px; cursor: row-resize; }
 .node-resize-s { bottom: -5px; cursor: row-resize; }
-.node-resize-e,
-.node-resize-w { top: 0; bottom: 0; width: 10px; }
+.node-resize-e, .node-resize-w { top: 0; bottom: 0; width: 10px; }
 .node-resize-e { right: -5px; cursor: col-resize; }
 .node-resize-w { left: -5px; cursor: col-resize; }
-
-/* 四个角盖在边的上面，只在真正的角上一小块生效。 */
-.node-resize-nw,
-.node-resize-ne,
-.node-resize-sw,
-.node-resize-se { width: 12px; height: 12px; z-index: 2; }
+.node-resize-nw, .node-resize-ne, .node-resize-sw, .node-resize-se { width: 12px; height: 12px; z-index: 2; }
 .node-resize-nw { top: -5px; left: -5px; cursor: nwse-resize; }
 .node-resize-se { bottom: -5px; right: -5px; cursor: nwse-resize; }
 .node-resize-ne { top: -5px; right: -5px; cursor: nesw-resize; }
 .node-resize-sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
 
-.node-resize::after {
-  content: "";
-  position: absolute;
-  border-radius: 1px;
-  background: var(--selected);
-  opacity: 0;
-}
-.node-resize:hover::after { opacity: 1; }
-.node-resize-n::after,
-.node-resize-s::after { left: 0; right: 0; height: 2px; }
-.node-resize-n::after { top: 4px; }
-.node-resize-s::after { bottom: 4px; }
-.node-resize-e::after,
-.node-resize-w::after { top: 0; bottom: 0; width: 2px; }
-.node-resize-e::after { right: 4px; }
-.node-resize-w::after { left: 4px; }
-.node-resize-nw::after,
-.node-resize-ne::after,
-.node-resize-sw::after,
-.node-resize-se::after { width: 6px; height: 6px; border-radius: 50%; }
-.node-resize-nw::after { top: 2px; left: 2px; }
-.node-resize-ne::after { top: 2px; right: 2px; }
-.node-resize-sw::after { bottom: 2px; left: 2px; }
-.node-resize-se::after { bottom: 2px; right: 2px; }
-
-/* 拖动时整页的光标保持对应的方向，并且不要选中文字。 */
 body.resizing-node { user-select: none; }
 body.resizing-node-col, body.resizing-node-col * { cursor: col-resize !important; }
 body.resizing-node-row, body.resizing-node-row * { cursor: row-resize !important; }
 body.resizing-node-nwse, body.resizing-node-nwse * { cursor: nwse-resize !important; }
 body.resizing-node-nesw, body.resizing-node-nesw * { cursor: nesw-resize !important; }
-/* 折叠的结点下面叠一层，看起来像一摞卡片。 */
-.node.collapsed {
-  box-shadow: 3px 3px 0 -1px var(--panel), 3px 3px 0 1px var(--border);
-}
+
+.node.collapsed { box-shadow: 3px 3px 0 -1px var(--card), 3px 3px 0 0 var(--border); }
 .node.collapsed.selected {
-  box-shadow: 0 0 0 3px var(--selected), 6px 6px 0 1px var(--border);
+  box-shadow: 0 0 0 1px var(--selection), 3px 3px 0 -1px var(--card), 3px 3px 0 0 var(--border);
 }
-/* 时间早于父结点：边框和时间标红，仍然可以保存。想法保留虚线。 */
-.node.too-early { border-color: var(--error); }
-.node.too-early time { color: var(--error); font-weight: 600; }
-/* 被剪切的结点变淡，并带一个“已剪切”标记，直到粘贴或再按一次 x。 */
-.node.cut {
-  opacity: 0.55;
-  border-style: dotted;
-}
-.node-cut-badge {
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--selected);
-  color: var(--panel);
-  font-size: 11px;
-}
-.node-hidden-count {
-  margin-left: auto;
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--code-bg);
-  color: var(--text);
-  font-size: 11px;
-}
-.node-meta {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
+.node.too-early { border-color: var(--destructive); }
+.node.too-early time { color: var(--destructive); font-weight: 600; }
+.node.cut { opacity: 0.55; border-style: dashed; }
+.node-cut-badge { padding: 0 6px; border-radius: var(--radius-sm); background: var(--destructive); color: white; font-size: 11px; }
+.node-hidden-count { margin-left: auto; padding: 0 6px; border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); font-size: 11px; }
+.node-meta { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .node-icon { font-size: 12px; }
 .node-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.node-text code {
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--code-bg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-}
-.node-text a { color: var(--event); }
-/* 结点里的图片：按结点宽度缩放并单独占一行；太高的截图截断显示尺寸，放大画布可以看清细节。 */
-.node-image {
-  display: block;
-  max-width: 100%;
-  max-height: 360px;
-  width: auto;
-  height: auto;
-  margin: 4px 0;
-  border-radius: 4px;
-  object-fit: contain;
-  object-position: left top;
-}
+.node-text code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--muted); color: var(--foreground); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.node-text a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.node-image { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; margin: 4px 0; border-radius: var(--radius-sm); object-fit: contain; object-position: left top; }
 .node-text > .node-image:first-child { margin-top: 0; }
 .node-text > .node-image:last-child { margin-bottom: 0; }
 
-/* 编辑时的块布局：文字块是输入框，图片块直接显示图片。 */
 .node-editor-blocks { display: flex; flex-direction: column; gap: 2px; }
 .node-image-block { position: relative; margin: 0; }
 .node-image-block .node-image { margin: 0; }
-/* 删除按钮平时隐藏，鼠标移到图片上或用键盘聚焦时出现。 */
-.node-image-remove {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: rgb(0 0 0 / 0.55);
-  color: #fff;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0;
-}
-.node-image-block:hover .node-image-remove,
-.node-image-remove:focus-visible { opacity: 1; }
+.node-image-remove { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; padding: 0; border: none; border-radius: 50%; background: rgb(0 0 0 / 0.55); color: white; font-size: 15px; line-height: 1; cursor: pointer; opacity: 0; }
+.node-image-block:hover .node-image-remove, .node-image-remove:focus-visible { opacity: 1; }
+.node-editor { display: block; user-select: text; width: 100%; margin: 0; padding: 0; border: none; outline: none; resize: none; background: transparent; font: inherit; color: inherit; field-sizing: content; min-height: 1lh; }
 
-.node-editor {
-  display: block;
-  user-select: text;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: none;
-  outline: none;
-  resize: none;
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  field-sizing: content;
-  min-height: 1lh;
-}
-
-.save-status {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 1;
-  padding: 8px 16px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.save-status-action {
-  margin-left: 8px;
-  font-size: inherit;
-}
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 20vh;
-  background: rgb(0 0 0 / 0.25);
-}
-.dialog {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(420px, 90vw);
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-}
-.dialog label { font-size: 14px; color: var(--muted); }
-.dialog input {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  font: inherit;
-  color: inherit;
-}
-.dialog p { margin: 0; }
-.time-inputs { display: flex; gap: 8px; }
-.time-inputs input:first-child { flex: 1; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.dialog-actions button {
-  padding: 4px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  cursor: pointer;
-}
-.dialog-actions button.danger { border-color: var(--error); background: var(--error); color: var(--panel); }
-.dialog-actions button:disabled { opacity: 0.5; cursor: default; }
-
-.login-page {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 20vh;
-  height: 100vh;
-}
-.login-form .login-title { margin: 0; font-size: 18px; }
-.login-notice { font-size: 14px; }
-.login-loading { padding-top: 20vh; text-align: center; }
-
-.hint {
-  position: absolute;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 6px 14px;
-  border-radius: 6px;
-  background: var(--text);
-  color: var(--bg);
-  font-size: 13px;
-  pointer-events: none;
-}
-
-.admin-page { padding: 24px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.admin-header { display: flex; align-items: center; gap: 16px; }
-.admin-header h2 { margin: 0; font-size: 18px; }
-.admin-users { border-collapse: collapse; font-size: 14px; }
-.admin-users th, .admin-users td { padding: 6px 12px; text-align: left; border-bottom: 1px solid var(--border, #ddd); }
-.admin-users td button { margin-right: 8px; }
+.hint { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 8px 14px; border-radius: var(--radius-md); background: var(--primary); color: var(--primary-foreground); font-size: 13px; pointer-events: none; box-shadow: 0 10px 30px rgb(0 0 0 / 0.18); }

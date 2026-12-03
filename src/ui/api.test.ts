@@ -176,8 +176,8 @@ describe("管理接口", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/admin/users/u1/role");
     expect(JSON.parse(init.body)).toEqual({ role: "admin" });
-    mockFetch(jsonResponse({ error: "不能修改自己的角色" }, 400));
-    await expect(adminSetRole("me", "user")).rejects.toMatchObject({ status: 400, message: "不能修改自己的角色" });
+    mockFetch(jsonResponse({ error: "无法修改自己的角色" }, 400));
+    await expect(adminSetRole("me", "user")).rejects.toMatchObject({ status: 400, message: "无法修改自己的角色" });
   });
 });
 
