@@ -268,6 +268,62 @@ async function main() {
 
     await evaluate(
       send,
+      "(() => { const node = document.querySelectorAll('.node')[1]; if (!node) return false; node.click(); return true; })()",
+    );
+    await waitFor(send, "!!document.querySelector('.node.selected')");
+    await screenshot(send, "selected");
+
+    // 双击进入编辑时，两下短按都不应该闪出长按高亮。
+    const hit = await evaluate(
+      send,
+      "(() => { const node = document.querySelectorAll('.node')[1]; const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 16 }; })()",
+    );
+    const mouse = (type, clickCount) =>
+      send("Input.dispatchMouseEvent", {
+        type,
+        x: hit.x,
+        y: hit.y,
+        button: "left",
+        buttons: type === "mousePressed" ? 1 : 0,
+        clickCount,
+      });
+    for (const clickCount of [1, 2]) {
+      await mouse("mousePressed", clickCount);
+      await sleep(90);
+      if (await evaluate(send, "!!document.querySelector('.node.holding')")) {
+        throw new Error("按下 " + clickCount + " 次时闪出了长按高亮");
+      }
+      await mouse("mouseReleased", clickCount);
+      await sleep(60);
+    }
+    await waitFor(send, "!!document.querySelector('.node-editor')");
+    await send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key: "Escape",
+      code: "Escape",
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27,
+    });
+    await send("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      key: "Escape",
+      code: "Escape",
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27,
+    });
+    await waitFor(send, "!document.querySelector('.node-editor')");
+
+    // 长按：结点应出现高亮环。
+    await mouse("mousePressed", 1);
+    await sleep(240);
+    await waitFor(send, "!!document.querySelector('.node.holding')");
+    await screenshot(send, "holding");
+    await mouse("mouseReleased", 1);
+    // 松手时可能已经进入拖动并给出「未找到插入位置」的提示，等它消失再做后续截图。
+    await waitFor(send, "!document.querySelector('.hint')", 5000);
+
+    await evaluate(
+      send,
       "(() => { const button = [...document.querySelectorAll('aside button')].find((item) => item.textContent.includes('新建笔记')); if (!button) return false; button.click(); return true; })()",
     );
     await waitFor(send, "!!document.querySelector('[data-slot=dialog-content]')");

@@ -34,7 +34,7 @@ export function AdminPage({ user }: { user: api.AuthUser }) {
   const [resetTarget, setResetTarget] = useState<string | null>(null);
 
   function refresh() {
-    return api.adminListUsers().then(setUsers, (e: unknown) => setError(`无法读取用户列表：${String(e)}`));
+    return api.adminListUsers().then(setUsers, (e: unknown) => setError(`读取用户列表失败：${String(e)}`));
   }
   useEffect(() => {
     refresh();
@@ -128,7 +128,7 @@ export function AdminPage({ user }: { user: api.AuthUser }) {
                                       u.username,
                                       u.status === "active" ? "disabled" : "active",
                                     ),
-                                  "无法修改状态",
+                                  "修改用户状态失败",
                                 )
                               }
                             >
@@ -144,7 +144,7 @@ export function AdminPage({ user }: { user: api.AuthUser }) {
                                       u.username,
                                       u.role === "admin" ? "user" : "admin",
                                     ),
-                                  "无法修改角色",
+                                  "修改用户角色失败",
                                 )
                               }
                             >
@@ -192,7 +192,7 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
       onCreated();
     } catch (err) {
       // 服务器消息原文显示，用户名重复（409）等错误用户能直接看懂。
-      setError(err instanceof HttpError ? err.message : `无法新建用户：${String(err)}`);
+      setError(err instanceof HttpError ? err.message : `新建用户失败：${String(err)}`);
     } finally {
       setSubmitting(false);
     }
@@ -267,7 +267,7 @@ function ResetPasswordDialog({ username, onClose }: { username: string; onClose:
       await api.adminResetPassword(username, password);
       setDone(true);
     } catch (err) {
-      setError(err instanceof HttpError ? err.message : `无法重置密码：${String(err)}`);
+      setError(err instanceof HttpError ? err.message : `重置密码失败：${String(err)}`);
     } finally {
       setSubmitting(false);
     }

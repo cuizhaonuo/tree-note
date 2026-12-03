@@ -151,7 +151,7 @@ describe("parseNote errors", () => {
   });
 
   it("reports a file without a root node", () => {
-    expect(parseError("# 只有标题\n\n").message).toMatch(/没有根结点/);
+    expect(parseError("# 只有标题\n\n").message).toMatch(/缺少根结点/);
   });
 
   it("reports more than one top-level list item", () => {

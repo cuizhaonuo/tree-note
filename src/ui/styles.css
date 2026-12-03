@@ -23,6 +23,9 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
+  --selection: oklch(0.55 0 0);
+  /* 侧栏当前笔记：比 accent 重一档，能在 muted/30 的侧栏底色上分辨出来 */
+  --sidebar-active: oklch(0.92 0 0);
   --idea: oklch(0.66 0.15 70);
   --idea-bg: oklch(0.98 0.02 90);
 }
@@ -47,6 +50,8 @@
     --border: oklch(1 0 0 / 12%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.556 0 0);
+    --selection: oklch(0.78 0 0);
+    --sidebar-active: oklch(0.3 0 0);
     --idea: oklch(0.75 0.13 80);
     --idea-bg: oklch(0.28 0.04 85);
   }
@@ -71,6 +76,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar-active: var(--sidebar-active);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -107,25 +113,12 @@
 }
 .node:hover { border-color: var(--ring); }
 .node-idea { border-color: color-mix(in oklab, var(--idea) 50%, var(--border)); background: var(--idea-bg); }
-.node.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring); }
+.node.selected {
+  border-color: var(--selection);
+  box-shadow: 0 0 0 1px var(--selection), 0 2px 6px rgb(0 0 0 / 0.06);
+}
 
 .node.holding { box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 35%, transparent); }
-.node.holding::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  height: 2px;
-  width: 100%;
-  border-radius: var(--radius-sm);
-  background: var(--primary);
-  transform-origin: left;
-  animation: hold-fill 0.32s linear forwards;
-}
-@keyframes hold-fill {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
 
 .node.drag-source { opacity: 0.24; filter: grayscale(0.5); }
 .drag-ghost {
@@ -183,20 +176,6 @@ body.dragging-node, body.dragging-node * { cursor: grabbing !important; }
 .node-resize-ne { top: -5px; right: -5px; cursor: nesw-resize; }
 .node-resize-sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
 
-.node-resize::after { content: ""; position: absolute; border-radius: 1px; background: var(--ring); opacity: 0; }
-.node-resize:hover::after { opacity: 1; }
-.node-resize-n::after, .node-resize-s::after { left: 0; right: 0; height: 2px; }
-.node-resize-n::after { top: 4px; }
-.node-resize-s::after { bottom: 4px; }
-.node-resize-e::after, .node-resize-w::after { top: 0; bottom: 0; width: 2px; }
-.node-resize-e::after { right: 4px; }
-.node-resize-w::after { left: 4px; }
-.node-resize-nw::after, .node-resize-ne::after, .node-resize-sw::after, .node-resize-se::after { width: 6px; height: 6px; border-radius: 50%; }
-.node-resize-nw::after { top: 2px; left: 2px; }
-.node-resize-ne::after { top: 2px; right: 2px; }
-.node-resize-sw::after { bottom: 2px; left: 2px; }
-.node-resize-se::after { bottom: 2px; right: 2px; }
-
 body.resizing-node { user-select: none; }
 body.resizing-node-col, body.resizing-node-col * { cursor: col-resize !important; }
 body.resizing-node-row, body.resizing-node-row * { cursor: row-resize !important; }
@@ -204,7 +183,9 @@ body.resizing-node-nwse, body.resizing-node-nwse * { cursor: nwse-resize !import
 body.resizing-node-nesw, body.resizing-node-nesw * { cursor: nesw-resize !important; }
 
 .node.collapsed { box-shadow: 3px 3px 0 -1px var(--card), 3px 3px 0 0 var(--border); }
-.node.collapsed.selected { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring), 6px 6px 0 1px var(--border); }
+.node.collapsed.selected {
+  box-shadow: 0 0 0 1px var(--selection), 3px 3px 0 -1px var(--card), 3px 3px 0 0 var(--border);
+}
 .node.too-early { border-color: var(--destructive); }
 .node.too-early time { color: var(--destructive); font-weight: 600; }
 .node.cut { opacity: 0.55; border-style: dashed; }

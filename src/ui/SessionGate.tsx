@@ -80,7 +80,7 @@ export function SessionGate() {
   if (user === undefined) {
     return (
       <div className="flex h-screen items-center justify-center p-6">
-        <p className="text-sm text-muted-foreground">读取登录状态…</p>
+        <p className="text-sm text-muted-foreground">正在读取登录状态…</p>
       </div>
     );
   }

@@ -30,7 +30,7 @@ export function LoginPage({ notice, onLogin }: { notice?: string | null; onLogin
     try {
       onLogin(await login(username, password));
     } catch (err) {
-      setError(err instanceof HttpError ? err.message : `无法登录：${String(err)}`);
+      setError(err instanceof HttpError ? err.message : `登录失败：${String(err)}`);
       setSubmitting(false);
     }
   }
@@ -43,7 +43,7 @@ export function LoginPage({ notice, onLogin }: { notice?: string | null; onLogin
             <TreePine className="size-5" />
           </div>
           <CardTitle className="text-2xl tracking-tight">登录 tree-note</CardTitle>
-          <CardDescription>输入账号继续。</CardDescription>
+          <CardDescription>使用账号和密码登录。</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           {notice && (

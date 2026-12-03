@@ -91,22 +91,22 @@ export function commandError(state: EditorState, command: Command): string | nul
   if (isIgnored(state, command)) return null;
   switch (command.type) {
     case "deleteSubtree":
-      return state.selectedId === state.note.root.id ? "根结点不能删除" : null;
+      return state.selectedId === state.note.root.id ? "根结点不可删除" : null;
     case "cut":
-      return state.selectedId === state.note.root.id ? "根结点不能剪切" : null;
+      return state.selectedId === state.note.root.id ? "根结点不可剪切" : null;
     case "paste": {
       const cut = state.cutId === null ? undefined : findNode(state.note.root, (n) => n.id === state.cutId);
       return cut && findNode(cut, (n) => n.id === state.selectedId)
-        ? "不能粘贴到被剪切的结点自己或它的子树里"
+        ? "不能粘贴到被剪切结点自身或其子树中"
         : null;
     }
     case "moveNode": {
       const node = findNode(state.note.root, (n) => n.id === command.nodeId);
-      if (!node) return "找不到要移动的结点";
-      if (node.id === state.note.root.id) return "根结点不能移动";
+      if (!node) return "未找到要移动的结点";
+      if (node.id === state.note.root.id) return "根结点不可移动";
       const parent = findNode(state.note.root, (n) => n.id === command.parentId);
-      if (!parent) return "找不到目标父结点";
-      if (findNode(node, (n) => n.id === command.parentId)) return "不能移动到被移动结点自己或它的子树里";
+      if (!parent) return "未找到目标父结点";
+      if (findNode(node, (n) => n.id === command.parentId)) return "不能移动到该结点自身或其子树中";
       if (!Number.isInteger(command.index) || command.index < 0) return "插入位置无效";
       const siblings = sortedChildren(parent).filter((n) => n.id !== node.id);
       return command.index > siblings.length ? "插入位置无效" : null;

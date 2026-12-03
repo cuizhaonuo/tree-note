@@ -109,7 +109,7 @@ function SearchResults({ result, onOpen }: { result: SearchResult; onOpen: (hit:
     );
   }
   const { hits } = result;
-  if (hits.length === 0) return <p className="px-1 py-1 text-xs text-muted-foreground">没有找到</p>;
+  if (hits.length === 0) return <p className="px-1 py-1 text-xs text-muted-foreground">未找到匹配结果</p>;
   return (
     <>
       <div className="px-1 text-xs text-muted-foreground">

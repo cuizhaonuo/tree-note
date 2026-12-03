@@ -269,7 +269,7 @@ export function createApp(dataDir: string, accounts: Accounts): Hono<Env> {
       return c.json({ error: "expected { status }" }, 400);
     }
     if (body.status === "disabled" && user.id === c.get("user").id) {
-      return c.json({ error: "不能禁用自己" }, 400);
+      return c.json({ error: "无法禁用自己的账号" }, 400);
     }
     accounts.setStatus(user.id, body.status as UserStatus);
     return c.json({ ok: true });
@@ -282,7 +282,7 @@ export function createApp(dataDir: string, accounts: Accounts): Hono<Env> {
     if (!body || (body.role !== "admin" && body.role !== "user")) {
       return c.json({ error: "expected { role }" }, 400);
     }
-    if (user.id === c.get("user").id) return c.json({ error: "不能修改自己的角色" }, 400);
+    if (user.id === c.get("user").id) return c.json({ error: "无法修改自己的角色" }, 400);
     accounts.setRole(user.id, body.role as Role);
     return c.json({ ok: true });
   });

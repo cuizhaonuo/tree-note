@@ -96,10 +96,10 @@ export function parseNote(source: string): ParseResult {
       continue;
     }
 
-    return fail(i, root ? "无法识别的行：缩进不符合列表结构" : "标题下面应该是根结点列表项");
+    return fail(i, root ? "无法识别的行：缩进不符合列表结构" : "标题下应为根结点列表项");
   }
 
-  if (!root) return fail(lines.length - 1, "没有根结点：标题下面需要一个顶层列表项");
+  if (!root) return fail(lines.length - 1, "缺少根结点：标题下需要一个顶层列表项");
   return { ok: true, note: { title, root } };
 }
 

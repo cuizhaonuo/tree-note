@@ -52,7 +52,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
   const [view, setView] = useState<"notes" | "admin">("notes");
 
   const refreshFiles = useCallback(() => {
-    return api.listNotes().then(setFiles, (e: unknown) => setLoadError(`无法读取笔记列表：${String(e)}`));
+    return api.listNotes().then(setFiles, (e: unknown) => setLoadError(`读取笔记列表失败：${String(e)}`));
   }, []);
   useEffect(() => {
     refreshFiles();
@@ -111,7 +111,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
       show({ status: "ok", name, state, save, session: nextSession() });
       setLoadError(null);
     } catch (e) {
-      setLoadError(`无法新建笔记：${String(e)}`);
+      setLoadError(`新建笔记失败：${String(e)}`);
     }
   }
 
@@ -138,7 +138,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
       const restored = save.restored && parseNote(save.restored.text);
       if (restored && !restored.ok) {
         stopSaving(save, "discard");
-        show({ status: "error", name, error: `浏览器里暂存的内容无法解析，已丢弃，请重新打开：第 ${restored.error.line} 行：${restored.error.message}` });
+        show({ status: "error", name, error: `本地暂存的内容无法解析，已丢弃。请重新打开笔记：第 ${restored.error.line} 行：${restored.error.message}` });
         return;
       }
       show({
@@ -151,7 +151,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
       });
       if (restored) save.flush();
     } catch (e) {
-      show({ status: "error", name, error: `无法读取笔记：${String(e)}` });
+      show({ status: "error", name, error: `读取笔记失败：${String(e)}` });
     }
   }
 
@@ -181,7 +181,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
       await refreshFiles();
       setLoadError(null);
     } catch (e) {
-      setLoadError(`无法删除笔记：${String(e)}`);
+      setLoadError(`删除笔记失败：${String(e)}`);
     }
   }
 
@@ -215,12 +215,12 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
         )}
         <NoteSearch onOpen={openHit}>
           {files === null && !loadError && <p className="px-1 text-xs text-muted-foreground">读取笔记列表…</p>}
-          {files !== null && files.length === 0 && <p className="px-1 text-xs text-muted-foreground">还没有笔记</p>}
+          {files !== null && files.length === 0 && <p className="px-1 text-xs text-muted-foreground">暂无笔记</p>}
           <ul className="flex flex-col gap-0.5">
             {(files ?? []).map((file) => {
               const isActive = file.name === openedName;
               return (
-                <li key={file.name} className={cn("group flex items-center rounded-md", isActive && "bg-accent")}>
+                <li key={file.name} className={cn("group flex items-center rounded-md", isActive && "bg-sidebar-active")}>
                   <button
                     type="button"
                     className="flex min-w-0 flex-1 flex-col items-start gap-0.5 px-2.5 py-2 text-left"
@@ -279,7 +279,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
             {opened.status === "none" && (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground">
                 <FileText className="size-8" />
-                <p className="text-sm">从左侧选择一篇笔记</p>
+                <p className="text-sm">请从左侧选择笔记</p>
               </div>
             )}
             {opened.status === "error" && <ParseErrorView name={opened.name} error={opened.error} />}
@@ -297,7 +297,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
             {askingTitle && <TitlePrompt onConfirm={createNote} onCancel={() => setAskingTitle(false)} />}
             {deleting && (
               <ConfirmDialog
-                message={`删除笔记“${noteName(deleting)}”？文件 ${deleting.name} 会被删除，不能撤销。`}
+                message={`删除笔记“${noteName(deleting)}”？文件 ${deleting.name} 将被永久删除，此操作不可撤销。`}
                 confirmLabel="删除"
                 onConfirm={() => deleteNote(deleting)}
                 onCancel={() => setDeleting(null)}
@@ -305,7 +305,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
             )}
             {discarding && (
               <ConfirmDialog
-                message="放弃这里还没保存上的修改，重新载入服务器上的版本？放弃的修改不能找回。"
+                message="放弃尚未保存的修改，并重新载入服务器上的版本？已放弃的修改无法恢复。"
                 confirmLabel="放弃并刷新"
                 onConfirm={discardLocalChanges}
                 onCancel={() => setDiscarding(false)}
@@ -338,7 +338,7 @@ function TitlePrompt({ onConfirm, onCancel }: { onConfirm: (title: string) => vo
       >
         <DialogHeader>
           <DialogTitle>新建笔记</DialogTitle>
-          <DialogDescription>给这篇笔记起一个标题。</DialogDescription>
+          <DialogDescription>输入新笔记的标题。</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={submit}>
           <div className="grid gap-2">
@@ -348,7 +348,7 @@ function TitlePrompt({ onConfirm, onCancel }: { onConfirm: (title: string) => vo
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：今天做了什么"
+              placeholder="例如：产品评审记录"
             />
           </div>
           <DialogFooter>
@@ -372,14 +372,14 @@ function SaveIndicator({ status, onDiscard }: { status: SaveStatus; onDiscard: (
     return (
       <div className={cn(base, "border-destructive/30 bg-destructive/5 text-destructive")}>
         <span>
-          {status.kind === "conflict" ? "这篇笔记在别处被修改过，请刷新" : `保存失败：${status.message}（内容已暂存在浏览器里）`}
+          {status.kind === "conflict" ? "该笔记已在其他位置被修改，请刷新" : `保存失败：${status.message}（内容已暂存于浏览器）`}
         </span>
         <button
           type="button"
           className="shrink-0 font-medium underline underline-offset-2 hover:opacity-80"
           onClick={onDiscard}
         >
-          放弃这里的修改并刷新
+          放弃本地修改并刷新
         </button>
       </div>
     );
@@ -387,7 +387,7 @@ function SaveIndicator({ status, onDiscard }: { status: SaveStatus; onDiscard: (
   if (status.kind === "unsaved") {
     return (
       <div className={cn(base, "border-destructive/30 bg-destructive/5 text-destructive")}>
-        未保存（网络异常，内容已暂存在浏览器里，正在自动重试）
+        未保存（网络异常，内容已暂存于浏览器，正在自动重试）
       </div>
     );
   }

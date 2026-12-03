@@ -30,7 +30,7 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       await changePassword(oldPassword, newPassword);
       setDone(true);
     } catch (err) {
-      setError(err instanceof HttpError ? err.message : `无法修改密码：${String(err)}`);
+      setError(err instanceof HttpError ? err.message : `修改密码失败：${String(err)}`);
     } finally {
       setSubmitting(false);
     }
@@ -46,7 +46,7 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       >
         <DialogHeader>
           <DialogTitle>修改密码</DialogTitle>
-          <DialogDescription>修改后其他设备需要重新登录。</DialogDescription>
+          <DialogDescription>修改后需在其他设备重新登录。</DialogDescription>
         </DialogHeader>
         {done ? (
           <div className="grid gap-4">
