@@ -7,6 +7,7 @@
 - `src/ui/styles.css`：Tailwind v4 主题变量 + 专用规则（画布的结点、连线、拖拽、resize；侧栏笔记项的悬停）。
 - `src/components/ui/`：shadcn 原语（button、input、label、card、dialog、table）；`src/lib/utils.ts` 提供 `cn`。
 - `src/ui/search.tsx`、`LoginPage.tsx`、`AdminPage.tsx`、`*Dialog.tsx`：其他界面。
+- `src/ui/nodeSizes.ts`：手动调整过的结点大小的本地记忆（按笔记存在 localStorage，不写进 `.md`）。
 
 ## shadcn 组件
 

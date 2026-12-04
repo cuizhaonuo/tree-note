@@ -11,7 +11,7 @@
 // Ctrl+R 或点击标题修改标题（Enter 确认，Esc 取消）；文件随标题改名由保存负责。
 // 画布用 d3-zoom 缩放（滚轮）和平移（拖动），选中的结点会移动到视野中央。
 // 结点边框可以拖动调整大小：拖左右边只改宽度，拖上下边只改高度，拖四个角同时改宽高。
-// 大小只保存在内存里（和折叠状态一样）。
+// 大小按笔记记在浏览器里（不写进 .md 文件），切换笔记或刷新页面后还在。
 // 打开搜索结果时选中那个结点，展开沿途的折叠并居中。
 
 import {
@@ -47,6 +47,7 @@ import { findNode, formatNodeTime, nodeClock, nodeDate, type Note, type TreeNode
 import { uploadImage } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { InlineMarkdown } from "./InlineMarkdown";
+import { browserNodeSizeStorage, loadNodeSizes, saveNodeSizes } from "./nodeSizes";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -122,14 +123,23 @@ interface TreeCanvasProps {
   focus?: FocusRequest;
   /** 笔记内容变化后调用（不包括打开时的初始内容）。 */
   onNoteChange: (note: Note) => void;
+  /** 手动调整的结点大小按这篇笔记记在这个 localStorage 键下。 */
+  sizeStorageKey: string;
 }
 
-export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProps) {
+export function TreeCanvas({ initialState, focus, onNoteChange, sizeStorageKey }: TreeCanvasProps) {
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
-  /** 手动调整过宽度的结点；没有的用 LAYOUT.nodeWidth。只保存在内存里。 */
-  const [widths, setWidths] = useState<ReadonlyMap<string, number>>(new Map());
-  /** 手动调整过高度的结点，作为最小高度：内容更高时结点跟着长高，不会被裁掉。只保存在内存里。 */
-  const [minHeights, setMinHeights] = useState<ReadonlyMap<string, number>>(new Map());
+  // 打开笔记时先取回上次调整过的宽高；结点 id 每次解析都变，按路径和时间对应（见 nodeSizes.ts）。
+  const [savedSizes] = useState(() =>
+    loadNodeSizes(browserNodeSizeStorage, sizeStorageKey, initialState.note.root),
+  );
+  /** 手动调整过宽度的结点；没有的用 LAYOUT.nodeWidth。 */
+  const [widths, setWidths] = useState<ReadonlyMap<string, number>>(savedSizes.widths);
+  /** 手动调整过高度的结点，作为最小高度：内容更高时结点跟着长高，不会被裁掉。 */
+  const [minHeights, setMinHeights] = useState<ReadonlyMap<string, number>>(savedSizes.heights);
+  /** 拖动时的当前值，松开时按它写回存储，不用等 React 重渲染。 */
+  const widthsRef = useRef<ReadonlyMap<string, number>>(savedSizes.widths);
+  const minHeightsRef = useRef<ReadonlyMap<string, number>>(savedSizes.heights);
   const nodeEls = useRef(new Map<string, HTMLDivElement>());
   /** 图片加载完成后加一，触发重新测量结点高度（图片的高度只有加载完才知道）。 */
   const [measuredImages, setMeasuredImages] = useState(0);
@@ -536,6 +546,8 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
           : "resizing-node-row";
     clickedId.current = nodeId;
     dispatch({ type: "select", nodeId });
+    /** 这次拖动有没有真的改过大小：没改就不必写存储。 */
+    let changed = false;
 
     function onMove(event: PointerEvent) {
       const dx = (event.clientX - startX) / scale;
@@ -543,22 +555,24 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
       if (horizontal) {
         const delta = side.includes("e") ? dx : -dx;
         const next = clamp(startWidth + delta, MIN_NODE_WIDTH, MAX_NODE_WIDTH);
-        setWidths((current) => {
-          if (current.get(nodeId) === next) return current;
-          const map = new Map(current);
+        if (widthsRef.current.get(nodeId) !== next) {
+          const map = new Map(widthsRef.current);
           map.set(nodeId, next);
-          return map;
-        });
+          widthsRef.current = map;
+          setWidths(map);
+          changed = true;
+        }
       }
       if (vertical) {
         const delta = side.includes("s") ? dy : -dy;
         const next = clamp(startHeight + delta, MIN_NODE_HEIGHT, MAX_NODE_HEIGHT);
-        setMinHeights((current) => {
-          if (current.get(nodeId) === next) return current;
-          const map = new Map(current);
+        if (minHeightsRef.current.get(nodeId) !== next) {
+          const map = new Map(minHeightsRef.current);
           map.set(nodeId, next);
-          return map;
-        });
+          minHeightsRef.current = map;
+          setMinHeights(map);
+          changed = true;
+        }
       }
     }
     function onEnd() {
@@ -567,6 +581,11 @@ export function TreeCanvas({ initialState, focus, onNoteChange }: TreeCanvasProp
       window.removeEventListener("pointercancel", onEnd);
       window.removeEventListener("blur", onEnd);
       document.body.classList.remove("resizing-node", cursorClass);
+      if (!changed) return;
+      saveNodeSizes(browserNodeSizeStorage, sizeStorageKey, note.root, {
+        widths: widthsRef.current,
+        heights: minHeightsRef.current,
+      });
     }
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onEnd);

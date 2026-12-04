@@ -11,6 +11,7 @@ import { AdminPage } from "./AdminPage";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { NoteSearch } from "./search";
+import { browserNodeSizeStorage, forgetNodeSizes, moveNodeSizes, nodeSizesStorageKey } from "./nodeSizes";
 import { TreeCanvas, type FocusRequest } from "./TreeCanvas";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,10 +68,16 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
   }, [epoch, refreshFiles]);
 
   // 标题变了：服务器已换成按新标题命名的文件。打开的笔记和列表立即换成新名字，不等刷新列表。
+  // 手动调整过的结点大小按文件名保存，也跟着搬到新名字下。
   const onRenamed = useCallback((previousName: string, name: string) => {
+    moveNodeSizes(
+      browserNodeSizeStorage,
+      nodeSizesStorageKey(user.username, previousName),
+      nodeSizesStorageKey(user.username, name),
+    );
     setOpened((o) => (o.status === "ok" && o.name === previousName ? { ...o, name } : o));
     setFiles((fs) => fs?.map((f) => (f.name === previousName ? { ...f, name } : f)) ?? fs);
-  }, []);
+  }, [user.username]);
 
   // 打开着的笔记的自动保存。换成别的笔记（或者关掉）时停掉旧的。
   const saveRef = useRef<SaveSession | null>(null);
@@ -178,6 +185,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
       const name = save ? save.fileName : file.name;
       forgetStash(name);
       await api.deleteNote(name);
+      forgetNodeSizes(browserNodeSizeStorage, nodeSizesStorageKey(user.username, name));
       await refreshFiles();
       setLoadError(null);
     } catch (e) {
@@ -297,6 +305,7 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
                   initialState={opened.state}
                   focus={opened.focus}
                   onNoteChange={onNoteChange}
+                  sizeStorageKey={nodeSizesStorageKey(user.username, opened.name)}
                 />
               </>
             )}
