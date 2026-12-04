@@ -32,6 +32,9 @@ const FIXTURE = [
   "",
 ].join("\n");
 
+// 第二篇笔记用来检查侧栏未选中项的悬停高亮。
+const SECOND_FIXTURE = ["# 视觉检查二", "", "- [事件 2026-01-07 09:00] 第二篇", ""].join("\n");
+
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -198,6 +201,7 @@ async function main() {
     const userDir = path.join(dataDir, "users", "1");
     fs.mkdirSync(userDir, { recursive: true });
     fs.writeFileSync(path.join(userDir, "视觉检查.md"), FIXTURE);
+    fs.writeFileSync(path.join(userDir, "视觉检查二.md"), SECOND_FIXTURE);
 
     const apiPort = await getFreePort();
     const vitePort = await getFreePort();
@@ -258,13 +262,34 @@ async function main() {
     if (loginStatus !== 200) throw new Error("登录失败：HTTP " + loginStatus);
 
     await send("Page.navigate", { url: baseUrl });
-    await waitFor(send, "document.querySelectorAll('aside ul li').length === 1");
+    await waitFor(send, "document.querySelectorAll('aside ul li').length === 2");
     await evaluate(
       send,
       "(() => { const button = document.querySelector('aside ul li button'); if (!button) return false; button.click(); return true; })()",
     );
     await waitFor(send, "document.querySelectorAll('.node').length > 0");
     await screenshot(send, "canvas");
+
+    // 侧栏未选中的笔记：鼠标移上去要有高亮，移开恢复。
+    const row = await evaluate(
+      send,
+      "(() => { const li = document.querySelectorAll('aside ul li')[1]; const r = li.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, bg: getComputedStyle(li).backgroundColor }; })()",
+    );
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y, buttons: 0 });
+    await sleep(200);
+    const hoveredBg = await evaluate(
+      send,
+      "getComputedStyle(document.querySelectorAll('aside ul li')[1]).backgroundColor",
+    );
+    if (hoveredBg === row.bg) throw new Error("侧栏笔记悬停时没有高亮：" + hoveredBg);
+    await screenshot(send, "sidebar-hover");
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y + 400, buttons: 0 });
+    await sleep(200);
+    const restoredBg = await evaluate(
+      send,
+      "getComputedStyle(document.querySelectorAll('aside ul li')[1]).backgroundColor",
+    );
+    if (restoredBg !== row.bg) throw new Error("鼠标移开后侧栏高亮没有消失：" + restoredBg);
 
     await evaluate(
       send,

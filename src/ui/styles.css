@@ -24,7 +24,8 @@
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
   --selection: oklch(0.55 0 0);
-  /* 侧栏当前笔记：比 accent 重一档，能在 muted/30 的侧栏底色上分辨出来 */
+  /* 侧栏笔记项：悬停浅一档，当前笔记再重一档，都能在 muted/30 的侧栏底色上分辨出来 */
+  --sidebar-hover: oklch(0.96 0 0);
   --sidebar-active: oklch(0.92 0 0);
   --idea: oklch(0.66 0.15 70);
   --idea-bg: oklch(0.98 0.02 90);
@@ -51,6 +52,7 @@
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.556 0 0);
     --selection: oklch(0.78 0 0);
+    --sidebar-hover: oklch(0.24 0 0);
     --sidebar-active: oklch(0.3 0 0);
     --idea: oklch(0.75 0.13 80);
     --idea-bg: oklch(0.28 0.04 85);
@@ -89,6 +91,12 @@
   html { @apply font-sans; }
   body { @apply bg-background text-foreground antialiased; }
   button { font: inherit; }
+}
+
+/* 侧栏未选中的笔记项：悬停时高亮。用普通规则而不是 Tailwind 的 hover:——
+   后者会被包进 @media (hover: hover)，在报告 hover: none 的环境里不生效。 */
+@layer components {
+  .sidebar-row:hover { background-color: var(--sidebar-hover); }
 }
 
 /* 画布 */

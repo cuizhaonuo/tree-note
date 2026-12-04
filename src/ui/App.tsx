@@ -220,7 +220,13 @@ export function App({ user, epoch, onLogout }: { user: api.AuthUser; epoch: numb
             {(files ?? []).map((file) => {
               const isActive = file.name === openedName;
               return (
-                <li key={file.name} className={cn("group flex items-center rounded-md", isActive && "bg-sidebar-active")}>
+                <li
+                  key={file.name}
+                  className={cn(
+                    "group flex items-center rounded-md",
+                    isActive ? "bg-sidebar-active" : "sidebar-row",
+                  )}
+                >
                   <button
                     type="button"
                     className="flex min-w-0 flex-1 flex-col items-start gap-0.5 px-2.5 py-2 text-left"
